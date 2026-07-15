@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Steel Response | Rebar Quote Portal</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="/logo.png" class="brand-logo" alt="Steel Response LLC">
+    <div class="brand-copy"><strong>Steel Response LLC</strong><small>Fabricated Rebar Quote Portal</small></div>
+  </div>
+  <div id="userArea"></div>
+</header>
+
+<div class="shell">
+  <aside id="sidebar" class="sidebar hidden">
+    <button class="side-link active" data-view="quote"><span>⌂</span>Dashboard</button>
+    <button class="side-link" data-view="history"><span>▤</span>Quotes</button>
+    <button class="side-link hidden" data-view="admin" id="adminTab"><span>⚙</span>Admin</button>
+    <div class="support-card"><strong>Need Help?</strong><span>(262) 555-0145</span><small>info@steelresponse.com</small></div>
+  </aside>
+
+  <main>
+    <section id="authView" class="auth-grid">
+      <div class="hero">
+        <img src="/logo.png" class="auth-logo" alt="Steel Response LLC">
+        <p class="eyebrow">CUSTOMER SELF-SERVICE</p>
+        <h1>Build a fabricated rebar quote from your bar list.</h1>
+        <p>Select a bend shape, enter its dimensions, and receive an immediate budget estimate. Every submission is reviewed before approval.</p>
+        <div class="stat-row"><div><b>Fast</b><span>Live estimating</span></div><div><b>Reviewed</b><span>Approval required</span></div><div><b>Nationwide</b><span>Delivery entry</span></div></div>
+      </div>
+      <div class="panel">
+        <div class="tabs"><button class="active" data-auth="login">Sign in</button><button data-auth="register">Create account</button></div>
+        <form id="loginForm">
+          <label>Email<input name="email" type="email" required></label>
+          <label>Password<input name="password" type="password" required></label>
+          <button class="primary">Sign in</button>
+          <p class="demo">Admin demo: admin@steelresponse.local / ChangeMe123!</p>
+        </form>
+        <form id="registerForm" class="hidden">
+          <label>Company<input name="company" required></label>
+          <label>Email<input name="email" type="email" required></label>
+          <label>Password<input name="password" type="password" minlength="8" required></label>
+          <button class="primary">Create account</button>
+        </form>
+        <p id="authMsg" class="message"></p>
+      </div>
+    </section>
+
+    <section id="appView" class="hidden">
+      <div id="quoteView">
+        <div class="breadcrumb">Projects <span>/</span> New Quote</div>
+        <section class="project-card">
+          <div class="project-heading">
+            <div><p class="eyebrow">ACTIVE ESTIMATE</p><h2 id="projectHeading">New Rebar Quote</h2></div>
+            <span class="badge">Approval required</span>
+          </div>
+          <div class="form-grid compact">
+            <label>Project name<input id="projectName"></label>
+            <label>Requested delivery date<input id="requestedDate" type="date"></label>
+            <label class="wide">Job address<input id="jobAddress" placeholder="Street, city, state, ZIP"></label>
+            <label class="wide">Project notes<textarea id="notes"></textarea></label>
+          </div>
+        </section>
+
+        <div class="content-grid">
+          <section>
+            <div class="tabs-bar quote-tabs">
+              <button id="barListTab" class="active">Bar List</button>
+              <button id="shapeLibraryTab">Shape Library</button>
+              <button id="drawingsTab">Structural Drawings</button>
+            </div>
+
+            <div id="barListPanel">
+              <div class="table-toolbar">
+                <button id="addLine" class="primary inline">+ Add Bar</button>
+                <span id="itemCount" class="item-count">0 items</span>
+              </div>
+              <div id="lines"></div>
+              <p id="quoteMsg" class="message"></p>
+            </div>
+
+            <div id="shapeLibraryPanel" class="hidden">
+              <div class="library-toolbar">
+                <div>
+                  <p class="eyebrow">BEND SHAPE LIBRARY</p>
+                  <h3>Select a fabrication template</h3>
+                  <p>Choose the exact standard bend type from the supplied pre-cropped shape files. The library now uses your individual shape images directly.</p><a class="poster-link" href="/preview_numbered_1-32.jpg" target="_blank">Open numbered-shapes preview</a> <a class="poster-link" href="/preview_S_shapes.jpg" target="_blank">Open S-shapes preview</a> <a class="poster-link" href="/preview_T_shapes.jpg" target="_blank">Open T-shapes preview</a> <a class="poster-link" href="/preview_spiral.jpg" target="_blank">Open spiral preview</a>
+                </div>
+                <label class="shape-search">Search shapes
+                  <input id="shapeSearch" placeholder="Straight, stirrup, U bar...">
+                </label>
+              </div>
+              <div id="shapeLibraryGrid" class="shape-library-grid"></div>
+              <div class="library-disclaimer">
+                These selectable diagrams come directly from the supplied pre-cropped bend-shape files. The portal calculates an estimated developed length from the applicable segment dimensions. Final bend deductions, hook allowances and fabrication requirements must be confirmed during approval.
+              </div>
+            </div>
+
+            <div id="drawingsPanel" class="hidden">
+              <div class="drawing-upload-card card">
+                <div class="drawing-upload-heading">
+                  <div>
+                    <p class="eyebrow">STRUCTURAL DRAWINGS</p>
+                    <h3>Attach plans to this quote</h3>
+                    <p>Upload structural PDFs, CAD files, or clear drawing images. Files are stored with the submitted quote for takeoff review.</p>
+                  </div>
+                  <span class="drawing-file-limit">50 MB per file</span>
+                </div>
+
+                <div id="drawingDropZone" class="drawing-drop-zone">
+                  <input id="drawingFiles" type="file" multiple
+                    accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg,.tif,.tiff">
+                  <strong>Drop structural drawings here</strong>
+                  <span>or select PDF, DWG, DXF, PNG, JPG, or TIFF files</span>
+                </div>
+
+                <div class="drawing-upload-actions">
+                  <button id="uploadDrawings" class="primary inline">Upload Selected Drawings</button>
+                  <label class="takeoff-request">
+                    <input id="takeoffRequested" type="checkbox">
+                    <span>
+                      <b>Request rebar takeoff</b>
+                      <small>Flag this quote for drawing-based takeoff review.</small>
+                    </span>
+                  </label>
+                </div>
+
+                <p id="drawingUploadStatus" class="message"></p>
+              </div>
+
+              <div class="drawing-list-heading">
+                <h3>Attached to this draft</h3>
+                <span id="drawingCount">0 files</span>
+              </div>
+              <div id="draftDrawingList" class="draft-drawing-list"></div>
+
+              <div class="takeoff-development-note">
+                <strong>Automatic takeoff status:</strong>
+                Drawing upload and takeoff requests are active. Automatic interpretation of structural plans and generation of production bar lists is not enabled in this revision; submitted drawings are queued for review.
+              </div>
+            </div>
+          </section>
+
+          <div class="right-rail">
+            <section id="selectedShapePreview" class="selected-shape-preview card hidden" aria-live="polite">
+              <div class="selected-shape-head">
+                <div>
+                  <span>Selected Shape</span>
+                  <h3 id="selectedShapeName">Straight Bar</h3>
+                </div>
+                <b id="selectedShapeMark">—</b>
+              </div>
+              <div class="selected-shape-image">
+                <img id="selectedShapeImage" src="/bend-shapes/straight.svg" alt="Selected rebar shape">
+              </div>
+              <div class="selected-shape-meta">
+                <span><small>Size</small><b id="selectedShapeSize">#5</b></span>
+                <span><small>Grade</small><b id="selectedShapeGrade">60</b></span>
+                <span><small>Coating</small><b id="selectedShapeCoating">Black</b></span>
+              </div>
+              <div>
+                <small class="preview-section-label">Entered Dimensions</small>
+                <div id="selectedShapeDimensions" class="selected-shape-dimensions"></div>
+              </div>
+              <div class="selected-shape-cut">
+                <span>Estimated Cut Length</span>
+                <b id="selectedShapeCut">0'-0"</b>
+              </div>
+            </section>
+
+            <aside class="quote-summary card">
+              <h3>Quote Summary</h3>
+            <div class="summary-highlight">
+              <div><span>Total Length</span><b id="tLength">0'-0"</b></div>
+              <div><span>Total Weight</span><b id="tWeight">0 lb</b></div>
+              <div><span>Total Pieces</span><b id="tPieces">0</b></div>
+            </div>
+            <div class="totals">
+              <div id="materialRow" class="hidden"><span>Material</span><b id="tMaterial">$0.00</b></div>
+              <div id="markupRow" class="hidden"><span>Markup</span><b id="tMarkup">$0.00</b></div>
+              <div id="fabricationRow" class="hidden"><span>Fabrication</span><b id="tFab">$0.00</b></div>
+              <div id="deliveryRow" class="hidden"><span>Delivery</span><b id="tDelivery">$0.00</b></div>
+              <div class="grand"><span id="grandTotalLabel">Total Including Shipping</span><b id="tGrand">$0.00</b></div>
+              <small id="truckText">0 truckloads</small>
+              <button id="submitQuote" class="primary">Submit Quote for Approval</button>
+            </div>
+              <div class="approval-note">This is an estimated price. All quotes are subject to review and approval.</div>
+            </aside>
+          </div>
+        </div>
+
+        <div class="card notice"><h3>Shape catalog notice</h3><p>This MVP includes configurable common bend templates. Confirm dimensions, hook rules, bend diameters, and cut lengths against your licensed current CRSI Manual of Standard Practice before fabrication.</p></div>
+      </div>
+
+      <div id="historyView" class="hidden">
+        <div class="breadcrumb">Quotes <span>/</span> History</div>
+        <div class="section-head"><div><p class="eyebrow">QUOTE HISTORY</p><h2>Submitted estimates</h2></div></div>
+        <div id="quoteList"></div>
+      </div>
+
+      <div id="adminView" class="hidden">
+        <div class="breadcrumb">Administration <span>/</span> Accounts, Pricing & Approvals</div>
+        <div class="section-head">
+          <div><p class="eyebrow">ACCOUNT APPROVALS</p><h2>Customer accounts</h2></div>
+          <span id="pendingAccountCount" class="badge">0 pending</span>
+        </div>
+        <div id="accountApprovalList" class="account-approval-list"></div>
+
+        <div class="section-head">
+          <div><p class="eyebrow">PRICING</p><h2>Pricing settings</h2></div>
+        </div>
+        <div class="card settings" id="settingsForm"></div>
+
+        <div class="section-head">
+          <div><p class="eyebrow">QUOTE APPROVALS</p><h2>All quotes</h2></div>
+        </div>
+        <div id="adminQuotes"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<datalist id="gradeOptions">
+  <option value="60"></option>
+  <option value="80"></option>
+  <option value="A706"></option>
+</datalist>
+<datalist id="coatingOptions">
+  <option value="Black"></option>
+  <option value="Epoxy"></option>
+</datalist>
+<datalist id="barSizeOptions">
+  <option value="#3"></option>
+  <option value="#4"></option>
+  <option value="#5"></option>
+  <option value="#6"></option>
+  <option value="#7"></option>
+  <option value="#8"></option>
+  <option value="#9"></option>
+  <option value="#10"></option>
+  <option value="#11"></option>
+  <option value="#14"></option>
+  <option value="#18"></option>
+</datalist>
+<script src="/app.js"></script>
+</body>
+</html>
