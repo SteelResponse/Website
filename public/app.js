@@ -89,8 +89,10 @@ function expireLocalSession(message="Your session has expired. Please sign in ag
   token="";
   user=null;
   $("#accountsTab").classList.add("hidden");
+  $("#approvalsTab").classList.add("hidden");
   $("#adminTab").classList.add("hidden");
   $("#accountsView").classList.add("hidden");
+  $("#approvalsView").classList.add("hidden");
   $("#adminView").classList.add("hidden");
   showAuth();
   $("#authMsg").textContent=message;
@@ -158,20 +160,24 @@ function showApp(){
     user=null;
     resetNewQuoteForm();
     $("#accountsTab").classList.add("hidden");
+    $("#approvalsTab").classList.add("hidden");
     $("#adminTab").classList.add("hidden");
     $("#accountsView").classList.add("hidden");
+    $("#approvalsView").classList.add("hidden");
     $("#adminView").classList.add("hidden");
     showAuth();
   };
 
   const isAdmin=user&&user.role==="admin";
   $("#accountsTab").classList.toggle("hidden",!isAdmin);
+  $("#approvalsTab").classList.toggle("hidden",!isAdmin);
   $("#adminTab").classList.toggle("hidden",!isAdmin);
 
   if(!isAdmin){
     $("#accountsView").classList.add("hidden");
+    $("#approvalsView").classList.add("hidden");
     $("#adminView").classList.add("hidden");
-    const activeAdminButton=$('[data-view="accounts"].active, [data-view="admin"].active');
+    const activeAdminButton=$('[data-view="accounts"].active, [data-view="approvals"].active, [data-view="admin"].active');
     if(activeAdminButton){
       activeAdminButton.classList.remove("active");
       $('[data-view="quote"]').classList.add("active");
@@ -201,12 +207,14 @@ $("#registerForm").onsubmit=async e=>{
 };
 $$("[data-view]").forEach(button=>button.onclick=()=>{
   const requestedView=button.dataset.view;
-  const adminOnly=requestedView==="accounts"||requestedView==="admin";
+  const adminOnly=["accounts","approvals","admin"].includes(requestedView);
 
   if(adminOnly&&(!user||user.role!=="admin")){
     $("#accountsTab").classList.add("hidden");
+    $("#approvalsTab").classList.add("hidden");
     $("#adminTab").classList.add("hidden");
     $("#accountsView").classList.add("hidden");
+    $("#approvalsView").classList.add("hidden");
     $("#adminView").classList.add("hidden");
     return;
   }
@@ -214,12 +222,13 @@ $$("[data-view]").forEach(button=>button.onclick=()=>{
   $$("[data-view]").forEach(item=>item.classList.remove("active"));
   button.classList.add("active");
 
-  ["quote","history","accounts","admin"].forEach(view=>{
+  ["quote","history","accounts","approvals","admin"].forEach(view=>{
     $(`#${view}View`).classList.toggle("hidden",view!==requestedView);
   });
 
   if(requestedView==="history")loadQuotes();
   if(requestedView==="accounts")loadAccounts();
+  if(requestedView==="approvals")loadQuoteApprovals();
   if(requestedView==="admin")loadAdmin();
 });
 
@@ -1228,6 +1237,143 @@ function quoteCard(q,admin=false){
     </div>
   </div>`;
 }
+function compactApprovalCard(q){
+  const asa=quoteAsaDefaults(q);
+  const approved=q.status==="Approved";
+  const drawings=q.drawings||[];
+  const statusClass=String(q.status).toLowerCase().replace(/\s+/g,"-");
+  const submittedDate=new Date(q.submittedAt);
+  const requested=q.requestedDate
+    ? new Date(`${q.requestedDate}T12:00:00`).toLocaleDateString()
+    : "Not specified";
+
+  return `<article class="compact-approval-card" data-approval-status="${escapeHtml(q.status)}">
+    <div class="compact-approval-summary">
+      <div class="approval-identity">
+        <strong>${escapeHtml(q.quoteNumber)}</strong>
+        <span>${escapeHtml(q.projectName)}</span>
+        <small>${escapeHtml(q.company)}</small>
+      </div>
+
+      <div class="approval-metric">
+        <small>Weight</small>
+        <b>${q.totals.totalWeight.toFixed(0)} lb</b>
+      </div>
+      <div class="approval-metric">
+        <small>Total</small>
+        <b>${money(q.totals.grandTotal)}</b>
+      </div>
+      <div class="approval-metric">
+        <small>Submitted</small>
+        <b>${submittedDate.toLocaleDateString()}</b>
+      </div>
+
+      <select class="compact-status-select" data-status="${q.id}" aria-label="Quote status">
+        ${["Submitted","Under Review","Approved","Rejected"].map(status=>
+          `<option value="${status}" ${q.status===status?"selected":""}>${status}</option>`
+        ).join("")}
+      </select>
+
+      <button class="compact-save-button" data-save="${q.id}">Save</button>
+
+      <details class="compact-approval-details">
+        <summary>Details</summary>
+        <div class="compact-detail-grid">
+          <div class="compact-project-details">
+            <span><small>Address</small><b>${escapeHtml(q.jobAddress||"—")}</b></span>
+            <span><small>Requested delivery</small><b>${escapeHtml(requested)}</b></span>
+            <span><small>Length</small><b>${formatFeetInches((q.totals.totalLengthFt||0)*12)}</b></span>
+            <span><small>Truckloads</small><b>${q.totals.truckCount}</b></span>
+            <span><small>Pieces</small><b>${q.totals.totalPieces||0}</b></span>
+            <span><small>Status</small><b class="status status-${statusClass}">${escapeHtml(q.status)}</b></span>
+          </div>
+
+          <label class="compact-admin-notes">Admin notes
+            <textarea data-note="${q.id}" placeholder="Internal approval notes">${escapeHtml(q.adminNotes||"")}</textarea>
+          </label>
+
+          <div class="compact-asa-fields">
+            <label>Job<input data-asa-job="${q.id}" maxlength="10" value="${escapeHtml(asa.jobNumber)}"></label>
+            <label>Release<input data-asa-release="${q.id}" maxlength="6" value="${escapeHtml(asa.release)}"></label>
+            <label>Description<input data-asa-description="${q.id}" maxlength="18" value="${escapeHtml(asa.description)}"></label>
+            <label>Drawing<input data-asa-drawing="${q.id}" maxlength="13" value="${escapeHtml(asa.drawing)}"></label>
+            <label>Material<input data-asa-material="${q.id}" maxlength="6" value="${escapeHtml(asa.materialCode)}"></label>
+          </div>
+
+          ${drawings.length?`
+            <div class="compact-drawing-list">
+              <small>Structural drawings</small>
+              ${drawings.map(drawing=>
+                `<button data-drawing-download="${drawing.id}">${escapeHtml(drawing.filename)}</button>`
+              ).join("")}
+            </div>`:""}
+
+          ${q.takeoffRequested?'<span class="takeoff-requested-badge">Manual rebar takeoff requested</span>':""}
+
+          <div class="compact-approval-actions">
+            <button class="secondary" data-save="${q.id}">Save approval settings</button>
+            ${approved
+              ? `<button class="asa-export" data-export-asa="${q.id}">Export ASA / SHEAR 97</button>`
+              : `<button class="asa-export disabled" disabled title="Approve the quote before exporting">Export ASA / SHEAR 97</button>`}
+          </div>
+        </div>
+      </details>
+    </div>
+  </article>`;
+}
+
+function renderFilteredQuoteApprovals(quotes){
+  const filter=$("#approvalStatusFilter")?.value||"all";
+  const filtered=filter==="all"
+    ? quotes
+    : quotes.filter(quote=>quote.status===filter);
+
+  $("#approvalQuoteCount").textContent=`${filtered.length} quote${filtered.length===1?"":"s"}`;
+  $("#adminQuotes").innerHTML=filtered.length
+    ? filtered.map(compactApprovalCard).join("")
+    : '<div class="empty-approval-list">No quotes match this status.</div>';
+
+  bindApprovalControls();
+}
+
+function bindApprovalControls(){
+  $$("[data-save]").forEach(button=>button.onclick=async()=>{
+    const id=button.dataset.save;
+    const statusField=$(`[data-status="${id}"]`);
+    const noteField=$(`[data-note="${id}"]`);
+    const body={
+      status:statusField?.value||"Under Review",
+      adminNotes:noteField?.value||"",
+      asa:{
+        jobNumber:$(`[data-asa-job="${id}"]`)?.value||"",
+        release:$(`[data-asa-release="${id}"]`)?.value||"",
+        description:$(`[data-asa-description="${id}"]`)?.value||"",
+        drawing:$(`[data-asa-drawing="${id}"]`)?.value||"",
+        materialCode:$(`[data-asa-material="${id}"]`)?.value||"60"
+      }
+    };
+
+    button.disabled=true;
+    const originalText=button.textContent;
+    button.textContent="Saving…";
+
+    try{
+      await api(`/quotes/${id}`,{
+        method:"PATCH",
+        body:JSON.stringify(body)
+      });
+      await loadQuoteApprovals();
+    }catch(error){
+      alert(error.message);
+      button.disabled=false;
+      button.textContent=originalText;
+    }
+  });
+
+  bindAsaExportButtons();
+  bindDrawingButtons();
+}
+
 async function downloadAsaQuote(id){
   try{
     const response=await fetch(`/api/quotes/${id}/export-asa`,{
@@ -1345,6 +1491,24 @@ async function loadAccounts(){
   bindAccountApprovalButtons();
 }
 
+let approvalQuotesCache=[];
+
+async function loadQuoteApprovals(){
+  if(!user||user.role!=="admin"){
+    $("#approvalsTab").classList.add("hidden");
+    $("#approvalsView").classList.add("hidden");
+    return;
+  }
+
+  const result=await api("/quotes");
+  approvalQuotesCache=result.quotes||[];
+  renderFilteredQuoteApprovals(approvalQuotesCache);
+
+  $("#approvalStatusFilter").onchange=()=>{
+    renderFilteredQuoteApprovals(approvalQuotesCache);
+  };
+}
+
 async function loadAdmin(){
   if(!user||user.role!=="admin"){
     $("#adminTab").classList.add("hidden");
@@ -1352,10 +1516,7 @@ async function loadAdmin(){
     return;
   }
 
-  const [sr,qr]=await Promise.all([
-    api("/settings"),
-    api("/quotes")
-  ]);
+  const sr=await api("/settings");
   const s=sr.settings;
   const pricingFields=[
     ["blackMaterialCostPerLb","Black material cost per lb","0.0001"],
@@ -1415,25 +1576,6 @@ async function loadAdmin(){
       button.disabled=false;
     }
   };
-  $("#adminQuotes").innerHTML=qr.quotes.map(q=>quoteCard(q,true)).join("")||"<p>No quotes.</p>";
-  $$("[data-save]").forEach(button=>button.onclick=async()=>{
-    const id=button.dataset.save;
-    const body={
-      status:$(`[data-status="${id}"]`).value,
-      adminNotes:$(`[data-note="${id}"]`).value,
-      asa:{
-        jobNumber:$(`[data-asa-job="${id}"]`).value,
-        release:$(`[data-asa-release="${id}"]`).value,
-        description:$(`[data-asa-description="${id}"]`).value,
-        drawing:$(`[data-asa-drawing="${id}"]`).value,
-        materialCode:$(`[data-asa-material="${id}"]`).value
-      }
-    };
-    await api(`/quotes/${id}`,{method:"PATCH",body:JSON.stringify(body)});
-    await loadAdmin();
-  });
-  bindAsaExportButtons();
-  bindDrawingButtons();
 }
 (async()=>{
   if(token){

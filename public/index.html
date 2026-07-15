@@ -19,7 +19,8 @@
     <button class="side-link active" data-view="quote"><span>⌂</span>Dashboard</button>
     <button class="side-link" data-view="history"><span>▤</span>Quotes</button>
     <button class="side-link hidden" data-view="accounts" id="accountsTab"><span>👥</span>Customer Accounts</button>
-    <button class="side-link hidden" data-view="admin" id="adminTab"><span>⚙</span>Admin</button>
+    <button class="side-link hidden" data-view="approvals" id="approvalsTab"><span>✓</span>Quote Approvals</button>
+    <button class="side-link hidden" data-view="admin" id="adminTab"><span>⚙</span>Pricing</button>
     <div class="support-card"><strong>Need Help?</strong><span>(262) 555-0145</span><small>info@steelresponse.com</small></div>
   </aside>
 
@@ -214,18 +215,33 @@
         <div id="accountApprovalList" class="account-approval-list"></div>
       </div>
 
-      <div id="adminView" class="hidden">
-        <div class="breadcrumb">Administration <span>/</span> Pricing & Quote Approvals</div>
+      <div id="approvalsView" class="hidden">
+        <div class="breadcrumb">Administration <span>/</span> Quote Approvals</div>
+        <div class="section-head compact-approval-heading">
+          <div>
+            <p class="eyebrow">QUOTE APPROVALS</p>
+            <h2>Submitted quotes</h2>
+          </div>
+          <div class="approval-toolbar">
+            <span id="approvalQuoteCount" class="badge">0 quotes</span>
+            <select id="approvalStatusFilter" aria-label="Filter quote approvals">
+              <option value="all">All statuses</option>
+              <option value="Submitted">Submitted</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Approved">Approved</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+          </div>
+        </div>
+        <div id="adminQuotes" class="compact-approval-list"></div>
+      </div>
 
+      <div id="adminView" class="hidden">
+        <div class="breadcrumb">Administration <span>/</span> Pricing</div>
         <div class="section-head">
           <div><p class="eyebrow">PRICING</p><h2>Pricing settings</h2></div>
         </div>
         <div class="card settings" id="settingsForm"></div>
-
-        <div class="section-head">
-          <div><p class="eyebrow">QUOTE APPROVALS</p><h2>All quotes</h2></div>
-        </div>
-        <div id="adminQuotes"></div>
       </div>
     </section>
   </main>
