@@ -530,7 +530,9 @@ function publicAccountUser(u) {
     approvedAt:u.approvedAt || "",
     approvedBy:u.approvedBy || "",
     rejectedAt:u.rejectedAt || "",
-    rejectedBy:u.rejectedBy || ""
+    rejectedBy:u.rejectedBy || "",
+    passwordChangedAt:u.passwordChangedAt || "",
+    passwordChangedBy:u.passwordChangedBy || ""
   };
 }
 function revokeUserSessions(userId) {
@@ -894,6 +896,87 @@ const api = {
     await writeDb(db);
     send(res,200,{user:publicAccountUser(account)});
   },
+  async updateAccountPassword(req,res,id) {
+    const session=requireAuth(req,res,"admin"); if(!session)return;
+    const body=await parseBody(req);
+    const password=String(body.password||"");
+
+    if(password.length<8){
+      return send(res,400,{error:"The new password must contain at least 8 characters."});
+    }
+    if(password.length>128){
+      return send(res,400,{error:"The new password cannot exceed 128 characters."});
+    }
+
+    const db=readDb();
+    const account=db.users.find(user=>user.id===id);
+    if(!account)return send(res,404,{error:"Customer account not found."});
+    if(account.role==="admin"){
+      return send(res,400,{error:"Administrator passwords cannot be changed from Customer Accounts."});
+    }
+
+    account.passwordHash=hashPassword(password);
+    account.passwordChangedAt=new Date().toISOString();
+    account.passwordChangedBy=session.email;
+
+    await writeDb(db);
+
+    send(res,200,{
+      ok:true,
+      user:publicAccountUser(account),
+      message:"Customer password updated."
+    });
+  },
+  async deleteAccount(req,res,id) {
+    const session=requireAuth(req,res,"admin"); if(!session)return;
+    const db=readDb();
+    const account=db.users.find(user=>user.id===id);
+
+    if(!account)return send(res,404,{error:"Customer account not found."});
+    if(account.role==="admin"){
+      return send(res,400,{error:"Administrator accounts cannot be deleted from Customer Accounts."});
+    }
+
+    // Preserve submitted quote records and their attached drawings for business history.
+    // Remove only draft/unattached drawings that belong exclusively to this customer.
+    const draftDrawings=db.drawings.filter(drawing=>
+      drawing.userId===account.id &&
+      (!drawing.quoteId || drawing.status==="pending")
+    );
+    const storageObjects=[...new Set(
+      draftDrawings.map(drawing=>drawing.storedName).filter(Boolean)
+    )];
+
+    if(storageObjects.length){
+      const {error:storageError}=await supabase.storage
+        .from(STORAGE_BUCKET)
+        .remove(storageObjects);
+
+      if(storageError){
+        return send(res,500,{
+          error:`Customer was not deleted because draft drawing cleanup failed: ${storageError.message}`
+        });
+      }
+    }
+
+    const removedDrawingIds=new Set(draftDrawings.map(drawing=>drawing.id));
+    db.drawings=db.drawings.filter(drawing=>!removedDrawingIds.has(drawing.id));
+    db.users=db.users.filter(user=>user.id!==account.id);
+
+    await writeDb(db);
+
+    send(res,200,{
+      ok:true,
+      deletedAccount:{
+        id:account.id,
+        company:account.company,
+        email:account.email
+      },
+      deletedDraftDrawingCount:draftDrawings.length,
+      preservedQuoteCount:db.quotes.filter(quote=>quote.userId===account.id).length,
+      deletedBy:session.email
+    });
+  },
   settings(req,res) {
     const s=requireAuth(req,res); if(!s)return;
     const settings=readDb().settings;
@@ -1166,8 +1249,18 @@ const server=http.createServer(async(req,res)=>{
     if(url.pathname==="/api/login"&&req.method==="POST")return api.login(req,res);
     if(url.pathname==="/api/me"&&req.method==="GET")return api.me(req,res);
     if(url.pathname==="/api/accounts"&&req.method==="GET")return api.listAccounts(req,res);
-    const accountMatch=url.pathname.match(/^\/api\/accounts\/([^/]+)\/status$/);
-    if(accountMatch&&req.method==="PATCH")return api.updateAccountStatus(req,res,accountMatch[1]);
+    const accountPasswordMatch=url.pathname.match(/^\/api\/accounts\/([^/]+)\/password$/);
+    if(accountPasswordMatch&&req.method==="PATCH"){
+      return api.updateAccountPassword(req,res,accountPasswordMatch[1]);
+    }
+    const accountStatusMatch=url.pathname.match(/^\/api\/accounts\/([^/]+)\/status$/);
+    if(accountStatusMatch&&req.method==="PATCH"){
+      return api.updateAccountStatus(req,res,accountStatusMatch[1]);
+    }
+    const accountDeleteMatch=url.pathname.match(/^\/api\/accounts\/([^/]+)$/);
+    if(accountDeleteMatch&&req.method==="DELETE"){
+      return api.deleteAccount(req,res,accountDeleteMatch[1]);
+    }
     if(url.pathname==="/api/settings"&&req.method==="GET")return api.settings(req,res);
     if(url.pathname==="/api/settings"&&req.method==="PUT")return api.saveSettings(req,res);
     if(url.pathname==="/api/estimate"&&req.method==="POST")return api.estimate(req,res);

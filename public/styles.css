@@ -1796,3 +1796,105 @@ input[readonly]{background:#eceff1;color:#505a62;cursor:not-allowed}
   opacity:.6;
   cursor:wait;
 }
+
+
+/* Administrator customer password reset and deletion */
+.account-security{
+  margin-top:10px;
+  border-top:1px solid #e1e5e7;
+}
+.account-security summary{
+  padding:9px 0 0;
+  color:#56616a;
+  cursor:pointer;
+  font-size:9px;
+  font-weight:900;
+  text-transform:uppercase;
+}
+.account-security-body{
+  display:grid;
+  gap:9px;
+  padding-top:9px;
+}
+.account-password-note{
+  padding:8px;
+  background:#f3f5f6;
+  color:#4f5961;
+  font-size:9px;
+  line-height:1.4;
+}
+.account-password-note small{
+  display:block;
+  margin-top:4px;
+  color:#7b858c;
+}
+.account-password-field{
+  margin:0;
+  font-size:9px;
+}
+.account-password-input-row{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 58px;
+  gap:5px;
+  margin-top:3px;
+}
+.account-password-input-row input{
+  margin:0;
+  min-width:0;
+}
+.account-password-toggle{
+  border:1px solid #aeb6bc;
+  border-radius:3px;
+  background:#fff;
+  color:#303b43;
+  font-size:9px;
+  font-weight:900;
+}
+.account-security-actions{
+  display:flex;
+  gap:6px;
+}
+.account-security-actions button{
+  flex:1;
+  border:0;
+  border-radius:3px;
+  padding:8px;
+  font-size:9px;
+  font-weight:900;
+}
+.account-password-save{
+  background:#27343d;
+  color:#fff;
+}
+.account-delete{
+  background:#fff;
+  border:1px solid #b42227!important;
+  color:#a21d22;
+}
+.account-delete:hover{
+  background:#a21d22;
+  color:#fff;
+}
+.account-security-actions button:disabled{
+  opacity:.6;
+  cursor:wait;
+}
+.account-security-status{
+  min-height:14px;
+  font-size:9px;
+  font-weight:900;
+}
+.account-security-status.saving{
+  color:#285486;
+}
+.account-security-status.saved{
+  color:#17653a;
+}
+.account-security-status.failed{
+  color:#9e1a1f;
+}
+@media(max-width:520px){
+  .account-security-actions{
+    flex-direction:column;
+  }
+}

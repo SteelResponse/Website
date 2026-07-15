@@ -1487,19 +1487,23 @@ function accountStatusLabel(status){
 }
 function accountCard(account){
   const created=account.createdAt?new Date(account.createdAt).toLocaleString():"Unknown";
+  const changed=account.passwordChangedAt
+    ? new Date(account.passwordChangedAt).toLocaleString()
+    : "Never reset by administrator";
   const pending=account.accountStatus==="pending";
   const approved=account.accountStatus==="approved";
   const rejected=account.accountStatus==="rejected";
 
   return `<article class="account-card status-${account.accountStatus}">
     <div class="account-card-main">
-      <div>
-        <h3>${account.company}</h3>
-        <p>${account.email}</p>
-        <small>Registered ${created}</small>
+      <div class="account-identity">
+        <h3>${escapeHtml(account.company)}</h3>
+        <p>${escapeHtml(account.email)}</p>
+        <small>Registered ${escapeHtml(created)}</small>
       </div>
       <span class="account-status">${accountStatusLabel(account.accountStatus)}</span>
     </div>
+
     <div class="account-card-actions">
       <button class="account-approve" data-account-approve="${account.id}" ${approved?"disabled":""}>
         ${approved?"Approved":"Approve"}
@@ -1511,6 +1515,50 @@ function accountCard(account){
         ${rejected?"Rejected":"Reject"}
       </button>
     </div>
+
+    <details class="account-security">
+      <summary>Password & account controls</summary>
+      <div class="account-security-body">
+        <div class="account-password-note">
+          Existing passwords cannot be viewed. Set a new password to replace the old one.
+          <small>Last administrator reset: ${escapeHtml(changed)}</small>
+        </div>
+
+        <label class="account-password-field">
+          New password
+          <div class="account-password-input-row">
+            <input type="password"
+              minlength="8"
+              maxlength="128"
+              autocomplete="new-password"
+              data-account-password="${account.id}"
+              placeholder="At least 8 characters">
+            <button type="button"
+              class="account-password-toggle"
+              data-account-password-toggle="${account.id}">
+              Show
+            </button>
+          </div>
+        </label>
+
+        <div class="account-security-actions">
+          <button type="button"
+            class="account-password-save"
+            data-account-password-save="${account.id}">
+            Set New Password
+          </button>
+          <button type="button"
+            class="account-delete"
+            data-account-delete="${account.id}"
+            data-account-company="${escapeHtml(account.company)}"
+            data-account-email="${escapeHtml(account.email)}">
+            Delete Customer
+          </button>
+        </div>
+
+        <span class="account-security-status" data-account-security-status="${account.id}"></span>
+      </div>
+    </details>
   </article>`;
 }
 async function updateAccountApproval(id,status){
@@ -1524,6 +1572,81 @@ async function updateAccountApproval(id,status){
     alert(error.message);
   }
 }
+async function setCustomerPassword(button){
+  const id=button.dataset.accountPasswordSave;
+  const input=$(`[data-account-password="${id}"]`);
+  const status=$(`[data-account-security-status="${id}"]`);
+  const password=input?.value||"";
+
+  if(password.length<8){
+    status.className="account-security-status failed";
+    status.textContent="Enter a password with at least 8 characters.";
+    input?.focus();
+    return;
+  }
+
+  button.disabled=true;
+  const originalText=button.textContent;
+  button.textContent="Saving…";
+  status.className="account-security-status saving";
+  status.textContent="Updating password…";
+
+  try{
+    await api(`/accounts/${id}/password`,{
+      method:"PATCH",
+      body:JSON.stringify({password})
+    });
+    input.value="";
+    input.type="password";
+    const toggle=$(`[data-account-password-toggle="${id}"]`);
+    if(toggle)toggle.textContent="Show";
+    status.className="account-security-status saved";
+    status.textContent="Password updated successfully.";
+  }catch(error){
+    status.className="account-security-status failed";
+    status.textContent=error.message;
+  }finally{
+    button.disabled=false;
+    button.textContent=originalText;
+  }
+}
+
+async function deleteCustomerAccount(button){
+  const id=button.dataset.accountDelete;
+  const company=button.dataset.accountCompany;
+  const email=button.dataset.accountEmail;
+  const confirmed=confirm(
+    `Permanently delete the customer account for ${company} (${email})?\n\n` +
+    "Submitted quotes will remain in Quote Approvals for business records. " +
+    "Unsubmitted structural drawings will be deleted. This action cannot be undone."
+  );
+  if(!confirmed)return;
+
+  button.disabled=true;
+  const originalText=button.textContent;
+  button.textContent="Deleting…";
+
+  try{
+    await api(`/accounts/${id}`,{method:"DELETE"});
+    await loadAccounts();
+  }catch(error){
+    alert(error.message);
+    button.disabled=false;
+    button.textContent=originalText;
+  }
+}
+
+function toggleCustomerPassword(button){
+  const id=button.dataset.accountPasswordToggle;
+  const input=$(`[data-account-password="${id}"]`);
+  if(!input)return;
+
+  const show=input.type==="password";
+  input.type=show?"text":"password";
+  button.textContent=show?"Hide":"Show";
+  input.focus();
+}
+
 function bindAccountApprovalButtons(){
   $$("[data-account-approve]").forEach(button=>{
     button.onclick=()=>updateAccountApproval(button.dataset.accountApprove,"approved");
@@ -1536,6 +1659,15 @@ function bindAccountApprovalButtons(){
       const confirmed=confirm("Reject this customer account? The user will not be able to sign in.");
       if(confirmed)updateAccountApproval(button.dataset.accountReject,"rejected");
     };
+  });
+  $$("[data-account-password-toggle]").forEach(button=>{
+    button.onclick=()=>toggleCustomerPassword(button);
+  });
+  $$("[data-account-password-save]").forEach(button=>{
+    button.onclick=()=>setCustomerPassword(button);
+  });
+  $$("[data-account-delete]").forEach(button=>{
+    button.onclick=()=>deleteCustomerAccount(button);
   });
 }
 
