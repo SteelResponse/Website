@@ -783,6 +783,16 @@ function sendDownload(res, filename, content) {
   res.end(data);
 }
 
+function nextQuoteNumber(quotes) {
+  const highest = (Array.isArray(quotes) ? quotes : []).reduce((max, quote) => {
+    const match = String(quote.quoteNumber || "").match(/(\d+)$/);
+    const value = match ? Number(match[1]) : 0;
+    return Number.isFinite(value) ? Math.max(max, value) : max;
+  }, 0);
+
+  return `SR-${String(highest + 1).padStart(5, "0")}`;
+}
+
 const api = {
   async register(req, res) {
     const b = await parseBody(req);
@@ -1042,7 +1052,7 @@ const api = {
     const numberedLines=assignAutomaticBarMarks(b.lines);
     const calc=calculateQuote(numberedLines,db.settings);
     const quote={
-      id:crypto.randomUUID(), quoteNumber:`SR-${String(db.quotes.length+1).padStart(5,"0")}`,
+      id:crypto.randomUUID(), quoteNumber:nextQuoteNumber(db.quotes),
       userId:s.id, company:s.company, contactEmail:s.email,
       projectName:b.projectName, jobAddress:b.jobAddress, requestedDate:b.requestedDate||"",
       notes:b.notes||"", status:"Submitted", submittedAt:new Date().toISOString(),
@@ -1084,6 +1094,51 @@ const api = {
     }
     q.reviewedAt=new Date().toISOString(); q.reviewedBy=s.email;
     await writeDb(db); send(res,200,{quote:q});
+  },
+  async deleteQuote(req,res,id) {
+    const session=requireAuth(req,res,"admin"); if(!session)return;
+    const db=readDb();
+    const quote=db.quotes.find(item=>item.id===id);
+    if(!quote)return send(res,404,{error:"Quote not found."});
+
+    const quoteDrawingIds=new Set((quote.drawings||[]).map(item=>item.id));
+    const attachedDrawings=db.drawings.filter(drawing=>
+      drawing.quoteId===id || quoteDrawingIds.has(drawing.id)
+    );
+    const storageObjects=[...new Set(
+      attachedDrawings.map(drawing=>drawing.storedName).filter(Boolean)
+    )];
+
+    if(storageObjects.length){
+      const {error:storageError}=await supabase.storage
+        .from(STORAGE_BUCKET)
+        .remove(storageObjects);
+
+      if(storageError){
+        return send(res,500,{
+          error:`Quote was not deleted because an attached drawing could not be removed: ${storageError.message}`
+        });
+      }
+    }
+
+    db.quotes=db.quotes.filter(item=>item.id!==id);
+    const removedDrawingIds=new Set(attachedDrawings.map(drawing=>drawing.id));
+    db.drawings=db.drawings.filter(drawing=>
+      drawing.quoteId!==id && !removedDrawingIds.has(drawing.id)
+    );
+
+    await writeDb(db);
+
+    send(res,200,{
+      ok:true,
+      deletedQuote:{
+        id:quote.id,
+        quoteNumber:quote.quoteNumber,
+        projectName:quote.projectName
+      },
+      deletedDrawingCount:attachedDrawings.length,
+      deletedBy:session.email
+    });
   },
   exportAsa(req,res,id) {
     const s=requireAuth(req,res,"admin"); if(!s)return;
@@ -1128,6 +1183,7 @@ const server=http.createServer(async(req,res)=>{
     if(exportMatch&&req.method==="GET")return api.exportAsa(req,res,exportMatch[1]);
     const m=url.pathname.match(/^\/api\/quotes\/([^/]+)$/);
     if(m&&req.method==="PATCH")return api.updateQuote(req,res,m[1]);
+    if(m&&req.method==="DELETE")return api.deleteQuote(req,res,m[1]);
     let filePath=path.join(PUBLIC,url.pathname==="/"? "index.html":url.pathname);
     if(!filePath.startsWith(PUBLIC))return send(res,403,"Forbidden","text/plain");
     if(!fs.existsSync(filePath)||fs.statSync(filePath).isDirectory())filePath=path.join(PUBLIC,"index.html");

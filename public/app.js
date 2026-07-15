@@ -1344,6 +1344,12 @@ function compactApprovalCard(q){
           ${q.takeoffRequested?'<span class="takeoff-requested-badge">Manual rebar takeoff requested</span>':""}
 
           <div class="compact-approval-actions">
+            <button class="quote-delete-button"
+              data-delete-quote="${q.id}"
+              data-delete-number="${escapeHtml(q.quoteNumber)}"
+              data-delete-project="${escapeHtml(q.projectName)}">
+              Delete Quote
+            </button>
             <button class="secondary" data-save="${q.id}">Save approval settings</button>
             ${approved
               ? `<button class="asa-export" data-export-asa="${q.id}">Export ASA / SHEAR 97</button>`
@@ -1367,6 +1373,30 @@ function renderFilteredQuoteApprovals(quotes){
     : '<div class="empty-approval-list">No quotes match this status.</div>';
 
   bindApprovalControls();
+}
+
+async function deleteSubmittedQuote(button){
+  const id=button.dataset.deleteQuote;
+  const quoteNumber=button.dataset.deleteNumber;
+  const projectName=button.dataset.deleteProject;
+  const confirmed=confirm(
+    `Permanently delete ${quoteNumber} — ${projectName}?\n\n` +
+    "This will remove the quote and its attached structural drawings. This action cannot be undone."
+  );
+  if(!confirmed)return;
+
+  button.disabled=true;
+  const originalText=button.textContent;
+  button.textContent="Deleting…";
+
+  try{
+    await api(`/quotes/${id}`,{method:"DELETE"});
+    await loadQuoteApprovals();
+  }catch(error){
+    alert(error.message);
+    button.disabled=false;
+    button.textContent=originalText;
+  }
 }
 
 function bindApprovalControls(){
@@ -1401,6 +1431,10 @@ function bindApprovalControls(){
       button.disabled=false;
       button.textContent=originalText;
     }
+  });
+
+  $$("[data-delete-quote]").forEach(button=>{
+    button.onclick=()=>deleteSubmittedQuote(button);
   });
 
   bindAsaExportButtons();

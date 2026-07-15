@@ -1775,3 +1775,24 @@ input[readonly]{background:#eceff1;color:#505a62;cursor:not-allowed}
 .shape-picker-options::-webkit-scrollbar-thumb:hover{
   background:#737e86;
 }
+
+
+/* Administrator-only permanent quote deletion */
+.quote-delete-button{
+  margin-right:auto;
+  border:1px solid #bd2a2f;
+  border-radius:3px;
+  padding:7px 9px;
+  background:#fff;
+  color:#a21d22;
+  font-size:9px;
+  font-weight:900;
+}
+.quote-delete-button:hover{
+  background:#a21d22;
+  color:#fff;
+}
+.quote-delete-button:disabled{
+  opacity:.6;
+  cursor:wait;
+}
