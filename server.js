@@ -223,6 +223,75 @@ function writeDb(db) {
   return persistenceQueue;
 }
 
+const PRICING_SETTING_RULES = {
+  materialCostPerLb: {min:0, max:100, label:"Material cost per pound"},
+  markupPercent: {min:0, max:500, label:"Markup percentage"},
+  fabricationPerLb: {min:0, max:100, label:"Fabrication charge per pound"},
+  truckCapacityLb: {min:1, max:200000, label:"Truck capacity"},
+  chargePerTruck: {min:0, max:100000, label:"Delivery charge per truck"},
+  taxPercent: {min:0, max:100, label:"Tax percentage"},
+  quoteValidityDays: {min:1, max:365, label:"Quote-validity days"}
+};
+
+function validatePricingSettings(body, currentSettings) {
+  const next = {...currentSettings};
+
+  for (const [key, rule] of Object.entries(PRICING_SETTING_RULES)) {
+    if (body[key] === undefined) continue;
+
+    const raw = String(body[key]).trim();
+    if (raw === "") {
+      const error = new Error(`${rule.label} cannot be blank.`);
+      error.status = 400;
+      throw error;
+    }
+
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+      const error = new Error(`${rule.label} must be a number.`);
+      error.status = 400;
+      throw error;
+    }
+    if (value < rule.min || value > rule.max) {
+      const error = new Error(
+        `${rule.label} must be between ${rule.min} and ${rule.max}.`
+      );
+      error.status = 400;
+      throw error;
+    }
+    next[key] = value;
+  }
+
+  return next;
+}
+
+function settingsMatch(expected, actual) {
+  return Object.keys(PRICING_SETTING_RULES).every(key =>
+    Number(expected[key]) === Number(actual?.[key])
+  );
+}
+
+async function verifyPersistedSettings(expectedSettings) {
+  const {data, error} = await supabase
+    .from("app_state")
+    .select("data")
+    .eq("id", "main")
+    .single();
+
+  if (error) {
+    throw new Error(`Could not verify saved pricing: ${error.message}`);
+  }
+
+  const storedSettings = data?.data?.settings;
+  if (!storedSettings || !settingsMatch(expectedSettings, storedSettings)) {
+    throw new Error(
+      "Supabase did not return the pricing values that were just saved."
+    );
+  }
+
+  return storedSettings;
+}
+
 function send(res, status, body, type = "application/json") {
   res.writeHead(status, {"Content-Type": type, "Cache-Control": "no-store"});
   res.end(type === "application/json" ? JSON.stringify(body) : body);
@@ -657,9 +726,36 @@ const api = {
   },
   async saveSettings(req,res) {
     const s=requireAuth(req,res,"admin"); if(!s)return;
-    const b=await parseBody(req), db=readDb();
-    for (const k of Object.keys(db.settings)) if (b[k] !== undefined) db.settings[k]=Number(b[k]);
-    await writeDb(db); send(res,200,{settings:db.settings});
+
+    try {
+      // Finish any earlier queued persistence before creating this snapshot.
+      await persistenceQueue;
+
+      const body=await parseBody(req);
+      const current=readDb();
+      const updatedDb=JSON.parse(JSON.stringify(current));
+      updatedDb.settings=validatePricingSettings(body,current.settings);
+      updatedDb.settingsUpdatedAt=new Date().toISOString();
+      updatedDb.settingsUpdatedBy=s.email;
+
+      await writeDb(updatedDb);
+      const storedSettings=await verifyPersistedSettings(updatedDb.settings);
+
+      // Keep the server cache aligned with the values confirmed by Supabase.
+      dbCache.settings={...storedSettings};
+      dbCache.settingsUpdatedAt=updatedDb.settingsUpdatedAt;
+      dbCache.settingsUpdatedBy=updatedDb.settingsUpdatedBy;
+
+      send(res,200,{
+        settings:{...storedSettings},
+        savedAt:updatedDb.settingsUpdatedAt,
+        savedBy:s.email
+      });
+    } catch(error) {
+      send(res,error.status||500,{
+        error:error.message||"Pricing could not be saved."
+      });
+    }
   },
   async estimate(req,res) {
     const s=requireAuth(req,res); if(!s)return;

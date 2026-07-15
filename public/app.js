@@ -1298,13 +1298,62 @@ async function loadAdmin(){
     ? accounts.map(accountCard).join("")
     : '<div class="card empty-accounts">No customer accounts have registered yet.</div>';
   bindAccountApprovalButtons();
-  $("#settingsForm").innerHTML=Object.entries(s).map(([k,v])=>`<label>${k}<input type="number" step=".01" data-setting="${k}" value="${v}"></label>`).join("")+'<button id="saveSettings" class="primary">Save pricing</button>';
+  const pricingFields=[
+    ["materialCostPerLb","Material cost per lb","0.0001"],
+    ["markupPercent","Markup percentage","0.01"],
+    ["fabricationPerLb","Fabrication charge per lb","0.0001"],
+    ["truckCapacityLb","Truck capacity (lb)","1"],
+    ["chargePerTruck","Delivery charge per truck","0.01"],
+    ["taxPercent","Tax percentage","0.01"],
+    ["quoteValidityDays","Quote validity (days)","1"]
+  ];
+
+  $("#settingsForm").innerHTML=`
+    <div class="pricing-settings-grid">
+      ${pricingFields.map(([key,label,step])=>`
+        <label>${label}
+          <input type="number" min="0" step="${step}"
+            data-setting="${key}" value="${s[key]}">
+        </label>
+      `).join("")}
+    </div>
+    <div class="pricing-save-row">
+      <button id="saveSettings" type="button" class="primary">Save pricing</button>
+      <span id="pricingSaveStatus" class="pricing-save-status"></span>
+    </div>`;
+
   $("#saveSettings").onclick=async()=>{
+    const button=$("#saveSettings");
+    const status=$("#pricingSaveStatus");
     const body={};
-    $$("[data-setting]").forEach(x=>body[x.dataset.setting]=x.value);
-    await api("/settings",{method:"PUT",body:JSON.stringify(body)});
-    alert("Pricing saved");
-    calculate();
+
+    $$("[data-setting]").forEach(input=>{
+      body[input.dataset.setting]=input.value;
+    });
+
+    button.disabled=true;
+    status.className="pricing-save-status saving";
+    status.textContent="Saving to Supabase…";
+
+    try{
+      const result=await api("/settings",{
+        method:"PUT",
+        body:JSON.stringify(body)
+      });
+
+      $$("[data-setting]").forEach(input=>{
+        input.value=result.settings[input.dataset.setting];
+      });
+
+      status.className="pricing-save-status saved";
+      status.textContent=`Saved ${new Date(result.savedAt).toLocaleString()}`;
+      await calculate();
+    }catch(error){
+      status.className="pricing-save-status failed";
+      status.textContent=error.message;
+    }finally{
+      button.disabled=false;
+    }
   };
   $("#adminQuotes").innerHTML=qr.quotes.map(q=>quoteCard(q,true)).join("")||"<p>No quotes.</p>";
   $$("[data-save]").forEach(button=>button.onclick=async()=>{
