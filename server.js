@@ -49,48 +49,115 @@ function verifyPassword(password, stored) {
   return test.length === originalBuffer.length &&
     crypto.timingSafeEqual(test, originalBuffer);
 }
-function createDefaultDb() {
-  const adminEmail = String(process.env.ADMIN_EMAIL || "admin@steelresponse.local")
-    .trim()
-    .toLowerCase();
-  const adminPassword = String(process.env.ADMIN_PASSWORD || "ChangeMe123!");
-  const adminCompany = String(process.env.ADMIN_COMPANY || "Steel Response LLC").trim();
-  const createdAt = new Date().toISOString();
+function configuredAdministrator() {
+  const email = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const password = String(process.env.ADMIN_PASSWORD || "");
+  const company = String(process.env.ADMIN_COMPANY || "Steel Response LLC").trim();
 
-  if (process.env.NODE_ENV === "production" && adminPassword === "ChangeMe123!") {
-    throw new Error("Set a secure ADMIN_PASSWORD before production deployment.");
+  if (process.env.NODE_ENV === "production" && (!email || !password)) {
+    throw new Error(
+      "ADMIN_EMAIL and ADMIN_PASSWORD must both be set in Render environment variables."
+    );
   }
+
+  return {
+    email: email || "admin@steelresponse.local",
+    password: password || "ChangeMe123!",
+    company
+  };
+}
+function defaultSettings() {
+  return {
+    materialCostPerLb: 0.60,
+    markupPercent: 20,
+    fabricationPerLb: 0.08,
+    truckCapacityLb: 44000,
+    chargePerTruck: 1500,
+    taxPercent: 0,
+    quoteValidityDays: 7
+  };
+}
+function createDefaultDb() {
+  const admin = configuredAdministrator();
+  const createdAt = new Date().toISOString();
 
   return {
     users: [{
       id: crypto.randomUUID(),
-      email: adminEmail,
-      passwordHash: hashPassword(adminPassword),
-      company: adminCompany,
+      email: admin.email,
+      passwordHash: hashPassword(admin.password),
+      company: admin.company,
       role: "admin",
       accountStatus: "approved",
       createdAt,
       approvedAt: createdAt
     }],
-    settings: {
-      materialCostPerLb: 0.60,
-      markupPercent: 20,
-      fabricationPerLb: 0.08,
-      truckCapacityLb: 44000,
-      chargePerTruck: 1500,
-      taxPercent: 0,
-      quoteValidityDays: 7
-    },
+    settings: defaultSettings(),
     quotes: [],
     drawings: []
   };
+}
+function synchronizeConfiguredAdministrator(db) {
+  const configured = configuredAdministrator();
+  let changed = false;
+
+  const conflictingCustomer = db.users.find(user =>
+    user.role !== "admin" &&
+    String(user.email || "").trim().toLowerCase() === configured.email
+  );
+  if (conflictingCustomer) {
+    throw new Error(
+      `ADMIN_EMAIL ${configured.email} is already assigned to a customer account. ` +
+      "Use a different administrator email in Render."
+    );
+  }
+
+  let administrator = db.users.find(user => user.role === "admin");
+  if (!administrator) {
+    const createdAt = new Date().toISOString();
+    administrator = {
+      id: crypto.randomUUID(),
+      email: configured.email,
+      passwordHash: hashPassword(configured.password),
+      company: configured.company,
+      role: "admin",
+      accountStatus: "approved",
+      createdAt,
+      approvedAt: createdAt
+    };
+    db.users.unshift(administrator);
+    changed = true;
+  }
+
+  if (String(administrator.email || "").trim().toLowerCase() !== configured.email) {
+    administrator.email = configured.email;
+    changed = true;
+  }
+  if (administrator.company !== configured.company) {
+    administrator.company = configured.company;
+    changed = true;
+  }
+  if (!verifyPassword(configured.password, administrator.passwordHash)) {
+    administrator.passwordHash = hashPassword(configured.password);
+    changed = true;
+  }
+  if (administrator.accountStatus !== "approved") {
+    administrator.accountStatus = "approved";
+    administrator.approvedAt = new Date().toISOString();
+    changed = true;
+  }
+
+  return changed;
 }
 function migrateDb(db) {
   let changed = false;
   db.users = Array.isArray(db.users) ? db.users : [];
   db.quotes = Array.isArray(db.quotes) ? db.quotes : [];
   db.drawings = Array.isArray(db.drawings) ? db.drawings : [];
-  db.settings = db.settings || createDefaultDb().settings;
+  if (!db.settings) {
+    db.settings = defaultSettings();
+    changed = true;
+  }
 
   db.users.forEach(user => {
     if (!user.accountStatus) {
@@ -104,8 +171,11 @@ function migrateDb(db) {
       changed = true;
     }
   });
+
+  if (synchronizeConfiguredAdministrator(db)) changed = true;
   return changed;
 }
+
 async function initializeDatabase() {
   const {data, error} = await supabase
     .from("app_state")
@@ -125,6 +195,9 @@ async function initializeDatabase() {
     dbCache = createDefaultDb();
     await writeDb(dbCache);
   }
+
+  const administrator = dbCache.users.find(user => user.role === "admin");
+  console.log(`Administrator login synchronized for ${administrator.email}`);
 }
 function readDb() {
   if (!dbCache) throw new Error("Application database is not initialized.");
