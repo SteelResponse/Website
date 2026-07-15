@@ -1749,3 +1749,29 @@ input[readonly]{background:#eceff1;color:#505a62;cursor:not-allowed}
     grid-template-columns:repeat(2,1fr);
   }
 }
+
+
+/* Shape picker scrolling repair */
+.shape-picker-options{
+  min-height:120px;
+  max-height:100%;
+  overflow-y:scroll!important;
+  overflow-x:hidden;
+  scrollbar-gutter:stable;
+  -webkit-overflow-scrolling:touch;
+  touch-action:pan-y;
+}
+.shape-picker-options::-webkit-scrollbar{
+  width:11px;
+}
+.shape-picker-options::-webkit-scrollbar-track{
+  background:#eef1f2;
+}
+.shape-picker-options::-webkit-scrollbar-thumb{
+  background:#9ca5ab;
+  border:2px solid #eef1f2;
+  border-radius:8px;
+}
+.shape-picker-options::-webkit-scrollbar-thumb:hover{
+  background:#737e86;
+}

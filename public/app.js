@@ -611,6 +611,27 @@ function renderLines(){
     };
   });
 
+  $$("[data-shape-menu]").forEach(menu=>{
+    const options=menu.querySelector(".shape-picker-options");
+    if(!options)return;
+
+    options.addEventListener("wheel",event=>{
+      const atTop=options.scrollTop<=0;
+      const atBottom=Math.ceil(options.scrollTop+options.clientHeight)>=options.scrollHeight;
+      const scrollingUp=event.deltaY<0;
+      const scrollingDown=event.deltaY>0;
+
+      // Keep the wheel inside the result list while it can still scroll.
+      if((scrollingUp&&!atTop)||(scrollingDown&&!atBottom)){
+        event.stopPropagation();
+      }
+    },{passive:true});
+
+    options.addEventListener("touchmove",event=>{
+      event.stopPropagation();
+    },{passive:true});
+  });
+
   $$("[data-shape-search]").forEach(search=>{
     const index=Number(search.dataset.shapeSearch);
     search.oninput=()=>filterShapeOptions(index,search.value);
@@ -698,7 +719,19 @@ function renderLines(){
   };
 
   window.onresize=()=>closeAllShapeMenus();
-  window.addEventListener("scroll",()=>closeAllShapeMenus(),true);
+
+  function handleShapeViewportScroll(event){
+    const target=event.target;
+
+    // Scrolling the results list is intentional and must not close the picker.
+    if(target instanceof Element&&target.closest(".shape-picker-menu")){
+      return;
+    }
+
+    // Close only when the page or another outside container is scrolled.
+    closeAllShapeMenus();
+  }
+  window.addEventListener("scroll",handleShapeViewportScroll,true);
 
   const CHOICE_OPTIONS={
     grade:["60","80","A706"],
