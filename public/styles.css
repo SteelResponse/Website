@@ -1495,3 +1495,19 @@ input[readonly]{background:#eceff1;color:#505a62;cursor:not-allowed}
 #accountsTab span{
   line-height:1;
 }
+
+
+/* Coating-specific material pricing */
+.material-breakdown{
+  display:block;
+  margin-top:5px;
+  color:#68727a;
+  font-size:8px;
+  font-weight:700;
+  line-height:1.35;
+}
+.pricing-settings-grid label:first-child,
+.pricing-settings-grid label:nth-child(2){
+  border-left:4px solid var(--red);
+  padding-left:8px;
+}

@@ -1128,6 +1128,10 @@ async function calculate(){
     $("#fabricationRow").classList.toggle("hidden",!detailedPricing);
     $("#deliveryRow").classList.toggle("hidden",!detailedPricing);
     $("#tMaterial").textContent=money(t.materialCost);
+    $("#materialBreakdown").textContent=detailedPricing
+      ? `Black: ${t.blackWeight.toFixed(1)} lb / ${money(t.blackMaterialCost)} · Epoxy: ${t.epoxyWeight.toFixed(1)} lb / ${money(t.epoxyMaterialCost)}`
+      : "";
+    $("#materialBreakdown").classList.toggle("hidden",!detailedPricing);
     $("#tMarkup").textContent=money(t.markup);
     $("#tFab").textContent=money(t.fabrication);
     $("#tDelivery").textContent=money(t.delivery);
@@ -1354,7 +1358,8 @@ async function loadAdmin(){
   ]);
   const s=sr.settings;
   const pricingFields=[
-    ["materialCostPerLb","Material cost per lb","0.0001"],
+    ["blackMaterialCostPerLb","Black material cost per lb","0.0001"],
+    ["epoxyMaterialCostPerLb","Epoxy material cost per lb","0.0001"],
     ["markupPercent","Markup percentage","0.01"],
     ["fabricationPerLb","Fabrication charge per lb","0.0001"],
     ["truckCapacityLb","Truck capacity (lb)","1"],

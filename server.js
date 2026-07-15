@@ -67,7 +67,8 @@ function configuredAdministrator() {
 }
 function defaultSettings() {
   return {
-    materialCostPerLb: 0.60,
+    blackMaterialCostPerLb: 0.60,
+    epoxyMaterialCostPerLb: 0.60,
     markupPercent: 20,
     fabricationPerLb: 0.08,
     truckCapacityLb: 44000,
@@ -156,6 +157,24 @@ function migrateDb(db) {
   if (!db.settings) {
     db.settings = defaultSettings();
     changed = true;
+  } else {
+    const legacyMaterialRate = Number(db.settings.materialCostPerLb);
+    const fallbackMaterialRate = Number.isFinite(legacyMaterialRate)
+      ? legacyMaterialRate
+      : defaultSettings().blackMaterialCostPerLb;
+
+    if (!Number.isFinite(Number(db.settings.blackMaterialCostPerLb))) {
+      db.settings.blackMaterialCostPerLb = fallbackMaterialRate;
+      changed = true;
+    }
+    if (!Number.isFinite(Number(db.settings.epoxyMaterialCostPerLb))) {
+      db.settings.epoxyMaterialCostPerLb = fallbackMaterialRate;
+      changed = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(db.settings, "materialCostPerLb")) {
+      delete db.settings.materialCostPerLb;
+      changed = true;
+    }
   }
 
   db.users.forEach(user => {
@@ -223,7 +242,8 @@ function writeDb(db) {
 }
 
 const PRICING_SETTING_RULES = {
-  materialCostPerLb: {min:0, max:100, label:"Material cost per pound"},
+  blackMaterialCostPerLb: {min:0, max:100, label:"Black material cost per pound"},
+  epoxyMaterialCostPerLb: {min:0, max:100, label:"Epoxy material cost per pound"},
   markupPercent: {min:0, max:500, label:"Markup percentage"},
   fabricationPerLb: {min:0, max:100, label:"Fabrication charge per pound"},
   truckCapacityLb: {min:1, max:200000, label:"Truck capacity"},
@@ -534,34 +554,94 @@ function assignAutomaticBarMarks(lines) {
 }
 
 function calculateQuote(lines, settings) {
-  const weights = {3:.376,4:.668,5:1.043,6:1.502,7:2.044,8:2.67,9:3.4,10:4.303,11:5.313,14:7.65,18:13.6};
+  const weights = {
+    3:.376,4:.668,5:1.043,6:1.502,7:2.044,8:2.67,
+    9:3.4,10:4.303,11:5.313,14:7.65,18:13.6
+  };
+
+  const legacyRate = Number(settings.materialCostPerLb);
+  const blackRate = Number.isFinite(Number(settings.blackMaterialCostPerLb))
+    ? Number(settings.blackMaterialCostPerLb)
+    : (Number.isFinite(legacyRate) ? legacyRate : 0);
+  const epoxyRate = Number.isFinite(Number(settings.epoxyMaterialCostPerLb))
+    ? Number(settings.epoxyMaterialCostPerLb)
+    : blackRate;
+
   let totalWeight = 0;
+  let blackWeight = 0;
+  let epoxyWeight = 0;
   let totalLengthFt = 0;
   let totalPieces = 0;
+  let blackMaterialCost = 0;
+  let epoxyMaterialCost = 0;
+
   const calculatedLines = lines.map(line => {
     const cutLengthFt = Math.max(0, Number(line.cutLengthIn || 0) / 12);
     const qty = Math.max(0, Number(line.quantity || 0));
     const unitWeight = cutLengthFt * (weights[line.barSize] || 0);
     const lineWeight = unitWeight * qty;
     const lineTotalLengthFt = cutLengthFt * qty;
+    const coating = String(line.coating || "Black").toLowerCase() === "epoxy"
+      ? "Epoxy"
+      : "Black";
+    const materialRatePerLb = coating === "Epoxy" ? epoxyRate : blackRate;
+    const lineMaterialCost = lineWeight * materialRatePerLb;
+
     totalWeight += lineWeight;
     totalLengthFt += lineTotalLengthFt;
     totalPieces += qty;
-    return {...line, cutLengthFt, lineTotalLengthFt, unitWeight, lineWeight};
+
+    if (coating === "Epoxy") {
+      epoxyWeight += lineWeight;
+      epoxyMaterialCost += lineMaterialCost;
+    } else {
+      blackWeight += lineWeight;
+      blackMaterialCost += lineMaterialCost;
+    }
+
+    return {
+      ...line,
+      coating,
+      cutLengthFt,
+      lineTotalLengthFt,
+      unitWeight,
+      lineWeight,
+      materialRatePerLb,
+      lineMaterialCost
+    };
   });
-  const materialCost = totalWeight * Number(settings.materialCostPerLb);
+
+  const materialCost = blackMaterialCost + epoxyMaterialCost;
   const markup = materialCost * Number(settings.markupPercent) / 100;
   const fabrication = totalWeight * Number(settings.fabricationPerLb);
-  const truckCount = totalWeight > 0 ? Math.ceil(totalWeight / Number(settings.truckCapacityLb)) : 0;
+  const truckCount = totalWeight > 0
+    ? Math.ceil(totalWeight / Number(settings.truckCapacityLb))
+    : 0;
   const delivery = truckCount * Number(settings.chargePerTruck);
   const subtotal = materialCost + markup + fabrication + delivery;
   const tax = subtotal * Number(settings.taxPercent) / 100;
+
   return {
     lines: calculatedLines,
-    totals: {totalLengthFt, totalPieces, totalWeight, materialCost, markup, fabrication, truckCount, delivery, subtotal, tax, grandTotal: subtotal + tax}
+    totals: {
+      totalLengthFt,
+      totalPieces,
+      totalWeight,
+      blackWeight,
+      epoxyWeight,
+      blackMaterialCost,
+      epoxyMaterialCost,
+      materialCost,
+      markup,
+      fabrication,
+      truckCount,
+      delivery,
+      subtotal,
+      tax,
+      grandTotal: subtotal + tax
+    }
   };
 }
-
 
 function asciiText(value, maxLength) {
   return String(value ?? "")
