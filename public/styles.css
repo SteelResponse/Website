@@ -1486,3 +1486,12 @@ input[readonly]{background:#eceff1;color:#505a62;cursor:not-allowed}
     flex-direction:column;
   }
 }
+
+
+/* Dedicated administrator-only Customer Accounts tab */
+#accountsView .section-head{
+  margin-bottom:10px;
+}
+#accountsTab span{
+  line-height:1;
+}

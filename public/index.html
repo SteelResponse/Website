@@ -18,6 +18,7 @@
   <aside id="sidebar" class="sidebar hidden">
     <button class="side-link active" data-view="quote"><span>⌂</span>Dashboard</button>
     <button class="side-link" data-view="history"><span>▤</span>Quotes</button>
+    <button class="side-link hidden" data-view="accounts" id="accountsTab"><span>👥</span>Customer Accounts</button>
     <button class="side-link hidden" data-view="admin" id="adminTab"><span>⚙</span>Admin</button>
     <div class="support-card"><strong>Need Help?</strong><span>(262) 555-0145</span><small>info@steelresponse.com</small></div>
   </aside>
@@ -200,13 +201,17 @@
         <div id="quoteList"></div>
       </div>
 
-      <div id="adminView" class="hidden">
-        <div class="breadcrumb">Administration <span>/</span> Accounts, Pricing & Approvals</div>
+      <div id="accountsView" class="hidden">
+        <div class="breadcrumb">Administration <span>/</span> Customer Accounts</div>
         <div class="section-head">
           <div><p class="eyebrow">ACCOUNT APPROVALS</p><h2>Customer accounts</h2></div>
           <span id="pendingAccountCount" class="badge">0 pending</span>
         </div>
         <div id="accountApprovalList" class="account-approval-list"></div>
+      </div>
+
+      <div id="adminView" class="hidden">
+        <div class="breadcrumb">Administration <span>/</span> Pricing & Quote Approvals</div>
 
         <div class="section-head">
           <div><p class="eyebrow">PRICING</p><h2>Pricing settings</h2></div>

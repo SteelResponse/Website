@@ -33,7 +33,6 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   }
 });
 
-const sessions = new Map();
 let dbCache = null;
 let persistenceQueue = Promise.resolve();
 
@@ -392,18 +391,105 @@ async function sendDrawingDownload(res, drawing) {
   res.end(buffer);
 }
 
+const SESSION_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
+const SESSION_SIGNING_KEY = crypto
+  .createHash("sha256")
+  .update(
+    String(process.env.SESSION_SECRET || SUPABASE_SERVICE_ROLE_KEY)
+  )
+  .digest();
+
+function base64UrlEncode(value) {
+  return Buffer.from(value)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+function base64UrlDecode(value) {
+  const normalized = String(value)
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+  const padding = "=".repeat((4 - normalized.length % 4) % 4);
+  return Buffer.from(normalized + padding, "base64");
+}
+function signSessionPayload(encodedPayload) {
+  return base64UrlEncode(
+    crypto.createHmac("sha256", SESSION_SIGNING_KEY)
+      .update(encodedPayload)
+      .digest()
+  );
+}
+function issueSessionToken(user) {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = {
+    sub: user.id,
+    iat: now,
+    exp: now + SESSION_LIFETIME_SECONDS,
+    nonce: crypto.randomBytes(8).toString("hex")
+  };
+  const encodedPayload = base64UrlEncode(JSON.stringify(payload));
+  const signature = signSessionPayload(encodedPayload);
+  return `${encodedPayload}.${signature}`;
+}
+function readBearerToken(req) {
+  const authorization = String(req.headers.authorization || "");
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : "";
+}
+function verifySessionToken(token) {
+  const [encodedPayload, providedSignature, extra] = String(token || "").split(".");
+  if (!encodedPayload || !providedSignature || extra !== undefined) return null;
+
+  const expectedSignature = signSessionPayload(encodedPayload);
+  const providedBuffer = Buffer.from(providedSignature);
+  const expectedBuffer = Buffer.from(expectedSignature);
+  if (
+    providedBuffer.length !== expectedBuffer.length ||
+    !crypto.timingSafeEqual(providedBuffer, expectedBuffer)
+  ) {
+    return null;
+  }
+
+  try {
+    const payload = JSON.parse(base64UrlDecode(encodedPayload).toString("utf8"));
+    const now = Math.floor(Date.now() / 1000);
+    if (!payload.sub || !payload.exp || payload.exp <= now) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
 function getSession(req) {
-  const token = (req.headers.authorization || "").replace(/^Bearer /, "");
-  return sessions.get(token);
+  const payload = verifySessionToken(readBearerToken(req));
+  if (!payload) return null;
+
+  const db = readDb();
+  const user = db.users.find(item => item.id === payload.sub);
+  if (!user) return null;
+  if ((user.accountStatus || "approved") !== "approved") return null;
+
+  return safeUser(user);
 }
 function requireAuth(req, res, role) {
   const session = getSession(req);
-  if (!session || (role && session.role !== role)) {
-    send(res, 401, {error: "Unauthorized"});
+  if (!session) {
+    send(res, 401, {
+      error: "Your session has expired. Please sign in again.",
+      code: "SESSION_EXPIRED"
+    });
+    return null;
+  }
+  if (role && session.role !== role) {
+    send(res, 403, {
+      error: "Administrator access is required.",
+      code: "ADMIN_REQUIRED"
+    });
     return null;
   }
   return session;
 }
+
 function safeUser(u) {
   return {
     id:u.id,
@@ -428,9 +514,9 @@ function publicAccountUser(u) {
   };
 }
 function revokeUserSessions(userId) {
-  for (const [token, session] of sessions.entries()) {
-    if (session.id === userId) sessions.delete(token);
-  }
+  // Signed sessions are checked against the current database account status
+  // on every request, so pending/rejected users are invalidated immediately.
+  return userId;
 }
 function assignAutomaticBarMarks(lines) {
   const counters = {};
@@ -658,9 +744,12 @@ const api = {
     if (status !== "approved") {
       return send(res, 403, {error:"Your account is not active."});
     }
-    const token = crypto.randomBytes(32).toString("hex");
-    sessions.set(token, safeUser(user));
-    send(res, 200, {token, user:safeUser(user)});
+    const token = issueSessionToken(user);
+    send(res, 200, {
+      token,
+      expiresIn: SESSION_LIFETIME_SECONDS,
+      user:safeUser(user)
+    });
   },
   me(req, res) {
     const s = requireAuth(req,res); if(!s)return;

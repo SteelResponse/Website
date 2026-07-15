@@ -84,9 +84,39 @@ function parseShopDimension(value){
 
   return Math.max(0,feet*12+inches+quarters*.25);
 }
+function expireLocalSession(message="Your session has expired. Please sign in again."){
+  localStorage.removeItem("sr_token");
+  token="";
+  user=null;
+  $("#accountsTab").classList.add("hidden");
+  $("#adminTab").classList.add("hidden");
+  $("#accountsView").classList.add("hidden");
+  $("#adminView").classList.add("hidden");
+  showAuth();
+  $("#authMsg").textContent=message;
+}
 async function api(path,opt={}){
-  const res=await fetch("/api"+path,{...opt,headers:{"Content-Type":"application/json",...(token?{Authorization:`Bearer ${token}`}:{})}});
-  const data=await res.json(); if(!res.ok)throw new Error(data.error||"Request failed"); return data;
+  const res=await fetch("/api"+path,{
+    ...opt,
+    headers:{
+      "Content-Type":"application/json",
+      ...(token?{Authorization:`Bearer ${token}`}:{})
+    }
+  });
+
+  let data={};
+  try{
+    data=await res.json();
+  }catch{
+    data={error:"The server returned an invalid response."};
+  }
+
+  if(res.status===401&&data.code==="SESSION_EXPIRED"){
+    expireLocalSession(data.error);
+    throw new Error(data.error);
+  }
+  if(!res.ok)throw new Error(data.error||"Request failed");
+  return data;
 }
 function resetNewQuoteForm(){
   const projectName=$("#projectName");
@@ -127,16 +157,21 @@ function showApp(){
     token="";
     user=null;
     resetNewQuoteForm();
+    $("#accountsTab").classList.add("hidden");
     $("#adminTab").classList.add("hidden");
+    $("#accountsView").classList.add("hidden");
     $("#adminView").classList.add("hidden");
     showAuth();
   };
 
   const isAdmin=user&&user.role==="admin";
+  $("#accountsTab").classList.toggle("hidden",!isAdmin);
   $("#adminTab").classList.toggle("hidden",!isAdmin);
+
   if(!isAdmin){
+    $("#accountsView").classList.add("hidden");
     $("#adminView").classList.add("hidden");
-    const activeAdminButton=$('[data-view="admin"].active');
+    const activeAdminButton=$('[data-view="accounts"].active, [data-view="admin"].active');
     if(activeAdminButton){
       activeAdminButton.classList.remove("active");
       $('[data-view="quote"]').classList.add("active");
@@ -166,17 +201,25 @@ $("#registerForm").onsubmit=async e=>{
 };
 $$("[data-view]").forEach(button=>button.onclick=()=>{
   const requestedView=button.dataset.view;
-  if(requestedView==="admin"&&(!user||user.role!=="admin")){
+  const adminOnly=requestedView==="accounts"||requestedView==="admin";
+
+  if(adminOnly&&(!user||user.role!=="admin")){
+    $("#accountsTab").classList.add("hidden");
     $("#adminTab").classList.add("hidden");
+    $("#accountsView").classList.add("hidden");
     $("#adminView").classList.add("hidden");
     return;
   }
-  $$("[data-view]").forEach(x=>x.classList.remove("active"));
+
+  $$("[data-view]").forEach(item=>item.classList.remove("active"));
   button.classList.add("active");
-  ["quote","history","admin"].forEach(view=>{
+
+  ["quote","history","accounts","admin"].forEach(view=>{
     $(`#${view}View`).classList.toggle("hidden",view!==requestedView);
   });
+
   if(requestedView==="history")loadQuotes();
+  if(requestedView==="accounts")loadAccounts();
   if(requestedView==="admin")loadAdmin();
 });
 
@@ -1259,7 +1302,7 @@ async function updateAccountApproval(id,status){
       method:"PATCH",
       body:JSON.stringify({status})
     });
-    await loadAdmin();
+    await loadAccounts();
   }catch(error){
     alert(error.message);
   }
@@ -1279,25 +1322,37 @@ function bindAccountApprovalButtons(){
   });
 }
 
+async function loadAccounts(){
+  if(!user||user.role!=="admin"){
+    $("#accountsTab").classList.add("hidden");
+    $("#accountsView").classList.add("hidden");
+    return;
+  }
+
+  const result=await api("/accounts");
+  const accounts=result.users||[];
+  const pendingCount=accounts.filter(account=>account.accountStatus==="pending").length;
+
+  $("#pendingAccountCount").textContent=`${pendingCount} pending`;
+  $("#accountApprovalList").innerHTML=accounts.length
+    ? accounts.map(accountCard).join("")
+    : '<div class="card empty-accounts">No customer accounts have registered yet.</div>';
+
+  bindAccountApprovalButtons();
+}
+
 async function loadAdmin(){
   if(!user||user.role!=="admin"){
     $("#adminTab").classList.add("hidden");
     $("#adminView").classList.add("hidden");
     return;
   }
-  const [accountsResult,sr,qr]=await Promise.all([
-    api("/accounts"),
+
+  const [sr,qr]=await Promise.all([
     api("/settings"),
     api("/quotes")
   ]);
   const s=sr.settings;
-  const accounts=accountsResult.users||[];
-  const pendingCount=accounts.filter(account=>account.accountStatus==="pending").length;
-  $("#pendingAccountCount").textContent=`${pendingCount} pending`;
-  $("#accountApprovalList").innerHTML=accounts.length
-    ? accounts.map(accountCard).join("")
-    : '<div class="card empty-accounts">No customer accounts have registered yet.</div>';
-  bindAccountApprovalButtons();
   const pricingFields=[
     ["materialCostPerLb","Material cost per lb","0.0001"],
     ["markupPercent","Markup percentage","0.01"],
@@ -1375,6 +1430,18 @@ async function loadAdmin(){
   bindAsaExportButtons();
   bindDrawingButtons();
 }
-(async()=>{if(token){try{const r=await api("/me");user=r.user;showApp()}catch{showAuth()}}else showAuth()})();
+(async()=>{
+  if(token){
+    try{
+      const result=await api("/me");
+      user=result.user;
+      showApp();
+    }catch(error){
+      if(token)showAuth();
+    }
+  }else{
+    showAuth();
+  }
+})();
 
 $("#projectName").addEventListener("input",()=>{$("#projectHeading").textContent=$("#projectName").value||"New Rebar Quote"});
