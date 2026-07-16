@@ -1717,9 +1717,8 @@ async function loadAdmin(){
 
   const sr=await api("/settings");
   const s=sr.settings;
+  const materialSizes=["3","4","5","6","7","8","9","10","11","14","18"];
   const pricingFields=[
-    ["blackMaterialCostPerLb","Black material cost per lb","0.0001"],
-    ["epoxyMaterialCostPerLb","Epoxy material cost per lb","0.0001"],
     ["markupPercent","Markup percentage","0.01"],
     ["fabricationPerLb","Fabrication charge per lb","0.0001"],
     ["truckCapacityLb","Truck capacity (lb)","1"],
@@ -1729,23 +1728,75 @@ async function loadAdmin(){
   ];
 
   $("#settingsForm").innerHTML=`
-    <div class="pricing-settings-grid">
-      ${pricingFields.map(([key,label,step])=>`
-        <label>${label}
-          <input type="number" min="0" step="${step}"
-            data-setting="${key}" value="${s[key]}">
-        </label>
-      `).join("")}
-    </div>
+    <section class="material-rate-section">
+      <div class="material-rate-heading">
+        <div>
+          <p class="eyebrow">MATERIAL COST PER POUND</p>
+          <h3>Rates by bar size and coating</h3>
+        </div>
+        <small>Enter your cost per lb for every standard size.</small>
+      </div>
+
+      <div class="material-rate-matrix">
+        <div class="material-rate-row material-rate-header">
+          <b>Bar size</b>
+          <b>Black</b>
+          <b>Epoxy</b>
+        </div>
+        ${materialSizes.map(size=>`
+          <div class="material-rate-row">
+            <strong>#${size}</strong>
+            <label>
+              <span>Black #${size}</span>
+              <input type="number" min="0" max="100" step="0.0001"
+                data-material-size="${size}"
+                data-material-coating="Black"
+                value="${s.materialRatesBySize?.[size]?.Black??0}">
+            </label>
+            <label>
+              <span>Epoxy #${size}</span>
+              <input type="number" min="0" max="100" step="0.0001"
+                data-material-size="${size}"
+                data-material-coating="Epoxy"
+                value="${s.materialRatesBySize?.[size]?.Epoxy??0}">
+            </label>
+          </div>
+        `).join("")}
+      </div>
+    </section>
+
+    <section class="general-pricing-section">
+      <div class="material-rate-heading">
+        <div>
+          <p class="eyebrow">OTHER PRICING</p>
+          <h3>Markup, fabrication and delivery</h3>
+        </div>
+      </div>
+      <div class="pricing-settings-grid">
+        ${pricingFields.map(([key,label,step])=>`
+          <label>${label}
+            <input type="number" min="0" step="${step}"
+              data-setting="${key}" value="${s[key]}">
+          </label>
+        `).join("")}
+      </div>
+    </section>
+
     <div class="pricing-save-row">
       <button id="saveSettings" type="button" class="primary">Save pricing</button>
       <span id="pricingSaveStatus" class="pricing-save-status"></span>
     </div>`;
-
   $("#saveSettings").onclick=async()=>{
     const button=$("#saveSettings");
     const status=$("#pricingSaveStatus");
-    const body={};
+    const body={materialRatesBySize:{}};
+
+    $$("[data-material-size]").forEach(input=>{
+      const size=input.dataset.materialSize;
+      const coating=input.dataset.materialCoating;
+      body.materialRatesBySize[size]??={};
+      body.materialRatesBySize[size][coating]=input.value;
+    });
 
     $$("[data-setting]").forEach(input=>{
       body[input.dataset.setting]=input.value;
@@ -1761,6 +1812,11 @@ async function loadAdmin(){
         body:JSON.stringify(body)
       });
 
+      $$("[data-material-size]").forEach(input=>{
+        const size=input.dataset.materialSize;
+        const coating=input.dataset.materialCoating;
+        input.value=result.settings.materialRatesBySize[size][coating];
+      });
       $$("[data-setting]").forEach(input=>{
         input.value=result.settings[input.dataset.setting];
       });

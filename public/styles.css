@@ -1898,3 +1898,112 @@ input[readonly]{background:#eceff1;color:#505a62;cursor:not-allowed}
     flex-direction:column;
   }
 }
+
+
+/* Material pricing matrix by bar size and coating */
+#settingsForm.settings{
+  display:block;
+}
+.material-rate-section,
+.general-pricing-section{
+  padding:14px;
+  border:1px solid var(--line);
+  border-radius:4px;
+  background:#fff;
+}
+.general-pricing-section{
+  margin-top:12px;
+}
+.material-rate-heading{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-end;
+  gap:14px;
+  margin-bottom:9px;
+}
+.material-rate-heading h3{
+  margin:1px 0 0;
+  font-size:16px;
+}
+.material-rate-heading small{
+  color:var(--muted);
+  font-size:9px;
+}
+.material-rate-matrix{
+  border:1px solid #dfe3e6;
+  border-radius:4px;
+  overflow:hidden;
+}
+.material-rate-row{
+  display:grid;
+  grid-template-columns:90px repeat(2,minmax(150px,1fr));
+  align-items:center;
+  gap:8px;
+  min-height:43px;
+  padding:5px 9px;
+  border-top:1px solid #e7eaec;
+}
+.material-rate-row:first-child{
+  border-top:0;
+}
+.material-rate-row:nth-child(even):not(.material-rate-header){
+  background:#f8f9f9;
+}
+.material-rate-header{
+  min-height:34px;
+  background:#27343d;
+  color:#fff;
+}
+.material-rate-header b{
+  font-size:9px;
+  text-transform:uppercase;
+}
+.material-rate-row>strong{
+  color:var(--red);
+  font-size:13px;
+}
+.material-rate-row label{
+  margin:0;
+}
+.material-rate-row label span{
+  display:none;
+}
+.material-rate-row input{
+  width:100%;
+  min-height:30px;
+  margin:0;
+  padding:5px 7px;
+  text-align:right;
+  font-size:11px;
+}
+.general-pricing-section .pricing-settings-grid{
+  grid-template-columns:repeat(3,minmax(170px,1fr));
+}
+#settingsForm>.pricing-save-row{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  margin-top:12px;
+}
+@media(max-width:760px){
+  .material-rate-heading{
+    align-items:flex-start;
+    flex-direction:column;
+  }
+  .material-rate-row{
+    grid-template-columns:58px repeat(2,minmax(100px,1fr));
+    gap:5px;
+    padding:5px;
+  }
+  .general-pricing-section .pricing-settings-grid{
+    grid-template-columns:1fr 1fr;
+  }
+}
+@media(max-width:500px){
+  .material-rate-row{
+    grid-template-columns:48px repeat(2,minmax(80px,1fr));
+  }
+  .general-pricing-section .pricing-settings-grid{
+    grid-template-columns:1fr;
+  }
+}

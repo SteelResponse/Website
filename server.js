@@ -65,16 +65,26 @@ function configuredAdministrator() {
     company
   };
 }
+const PRICED_BAR_SIZES = ["3","4","5","6","7","8","9","10","11","14","18"];
+
+function defaultMaterialRates(blackRate=0.60,epoxyRate=0.60) {
+  return Object.fromEntries(PRICED_BAR_SIZES.map(size=>[
+    size,
+    {
+      Black:Number(blackRate),
+      Epoxy:Number(epoxyRate)
+    }
+  ]));
+}
 function defaultSettings() {
   return {
-    blackMaterialCostPerLb: 0.60,
-    epoxyMaterialCostPerLb: 0.60,
-    markupPercent: 20,
-    fabricationPerLb: 0.08,
-    truckCapacityLb: 44000,
-    chargePerTruck: 1500,
-    taxPercent: 0,
-    quoteValidityDays: 7
+    materialRatesBySize:defaultMaterialRates(),
+    markupPercent:20,
+    fabricationPerLb:0.08,
+    truckCapacityLb:44000,
+    chargePerTruck:1500,
+    taxPercent:0,
+    quoteValidityDays:7
   };
 }
 function createDefaultDb() {
@@ -158,22 +168,55 @@ function migrateDb(db) {
     db.settings = defaultSettings();
     changed = true;
   } else {
-    const legacyMaterialRate = Number(db.settings.materialCostPerLb);
-    const fallbackMaterialRate = Number.isFinite(legacyMaterialRate)
-      ? legacyMaterialRate
-      : defaultSettings().blackMaterialCostPerLb;
+    const legacySingleRate = Number(db.settings.materialCostPerLb);
+    const legacyBlackRate = Number(db.settings.blackMaterialCostPerLb);
+    const legacyEpoxyRate = Number(db.settings.epoxyMaterialCostPerLb);
 
-    if (!Number.isFinite(Number(db.settings.blackMaterialCostPerLb))) {
-      db.settings.blackMaterialCostPerLb = fallbackMaterialRate;
-      changed = true;
+    const blackFallback = Number.isFinite(legacyBlackRate)
+      ? legacyBlackRate
+      : (Number.isFinite(legacySingleRate) ? legacySingleRate : 0.60);
+    const epoxyFallback = Number.isFinite(legacyEpoxyRate)
+      ? legacyEpoxyRate
+      : blackFallback;
+
+    if (!db.settings.materialRatesBySize ||
+        typeof db.settings.materialRatesBySize !== "object") {
+      db.settings.materialRatesBySize=defaultMaterialRates(
+        blackFallback,
+        epoxyFallback
+      );
+      changed=true;
+    } else {
+      for (const size of PRICED_BAR_SIZES) {
+        const current=db.settings.materialRatesBySize[size];
+        if (!current || typeof current !== "object") {
+          db.settings.materialRatesBySize[size]={
+            Black:blackFallback,
+            Epoxy:epoxyFallback
+          };
+          changed=true;
+          continue;
+        }
+        if (!Number.isFinite(Number(current.Black))) {
+          current.Black=blackFallback;
+          changed=true;
+        }
+        if (!Number.isFinite(Number(current.Epoxy))) {
+          current.Epoxy=epoxyFallback;
+          changed=true;
+        }
+      }
     }
-    if (!Number.isFinite(Number(db.settings.epoxyMaterialCostPerLb))) {
-      db.settings.epoxyMaterialCostPerLb = fallbackMaterialRate;
-      changed = true;
-    }
-    if (Object.prototype.hasOwnProperty.call(db.settings, "materialCostPerLb")) {
-      delete db.settings.materialCostPerLb;
-      changed = true;
+
+    for (const legacyKey of [
+      "materialCostPerLb",
+      "blackMaterialCostPerLb",
+      "epoxyMaterialCostPerLb"
+    ]) {
+      if (Object.prototype.hasOwnProperty.call(db.settings,legacyKey)) {
+        delete db.settings[legacyKey];
+        changed=true;
+      }
     }
   }
 
@@ -242,8 +285,6 @@ function writeDb(db) {
 }
 
 const PRICING_SETTING_RULES = {
-  blackMaterialCostPerLb: {min:0, max:100, label:"Black material cost per pound"},
-  epoxyMaterialCostPerLb: {min:0, max:100, label:"Epoxy material cost per pound"},
   markupPercent: {min:0, max:500, label:"Markup percentage"},
   fabricationPerLb: {min:0, max:100, label:"Fabrication charge per pound"},
   truckCapacityLb: {min:1, max:200000, label:"Truck capacity"},
@@ -252,41 +293,83 @@ const PRICING_SETTING_RULES = {
   quoteValidityDays: {min:1, max:365, label:"Quote-validity days"}
 };
 
-function validatePricingSettings(body, currentSettings) {
-  const next = {...currentSettings};
+function pricingNumber(value,label,min=0,max=100) {
+  const raw=String(value??"").trim();
+  if(raw===""){
+    const error=new Error(`${label} cannot be blank.`);
+    error.status=400;
+    throw error;
+  }
 
-  for (const [key, rule] of Object.entries(PRICING_SETTING_RULES)) {
-    if (body[key] === undefined) continue;
+  const number=Number(raw);
+  if(!Number.isFinite(number)){
+    const error=new Error(`${label} must be a number.`);
+    error.status=400;
+    throw error;
+  }
+  if(number<min||number>max){
+    const error=new Error(`${label} must be between ${min} and ${max}.`);
+    error.status=400;
+    throw error;
+  }
+  return number;
+}
 
-    const raw = String(body[key]).trim();
-    if (raw === "") {
-      const error = new Error(`${rule.label} cannot be blank.`);
-      error.status = 400;
+function validatePricingSettings(body,currentSettings) {
+  const next=JSON.parse(JSON.stringify(currentSettings));
+  next.materialRatesBySize=next.materialRatesBySize||defaultMaterialRates();
+
+  if(body.materialRatesBySize!==undefined){
+    if(!body.materialRatesBySize ||
+       typeof body.materialRatesBySize!=="object" ||
+       Array.isArray(body.materialRatesBySize)){
+      const error=new Error("Material rates must be supplied by bar size.");
+      error.status=400;
       throw error;
     }
 
-    const value = Number(raw);
-    if (!Number.isFinite(value)) {
-      const error = new Error(`${rule.label} must be a number.`);
-      error.status = 400;
-      throw error;
+    for(const size of PRICED_BAR_SIZES){
+      const submitted=body.materialRatesBySize[size];
+      if(!submitted||typeof submitted!=="object"){
+        const error=new Error(`Material rates are required for #${size}.`);
+        error.status=400;
+        throw error;
+      }
+
+      next.materialRatesBySize[size]={
+        Black:pricingNumber(
+          submitted.Black,
+          `#${size} Black material cost per pound`
+        ),
+        Epoxy:pricingNumber(
+          submitted.Epoxy,
+          `#${size} Epoxy material cost per pound`
+        )
+      };
     }
-    if (value < rule.min || value > rule.max) {
-      const error = new Error(
-        `${rule.label} must be between ${rule.min} and ${rule.max}.`
-      );
-      error.status = 400;
-      throw error;
-    }
-    next[key] = value;
+  }
+
+  for(const [key,rule] of Object.entries(PRICING_SETTING_RULES)){
+    if(body[key]===undefined)continue;
+    next[key]=pricingNumber(body[key],rule.label,rule.min,rule.max);
   }
 
   return next;
 }
 
-function settingsMatch(expected, actual) {
-  return Object.keys(PRICING_SETTING_RULES).every(key =>
-    Number(expected[key]) === Number(actual?.[key])
+function settingsMatch(expected,actual) {
+  if(!actual)return false;
+
+  const generalMatches=Object.keys(PRICING_SETTING_RULES).every(key=>
+    Number(expected[key])===Number(actual[key])
+  );
+  if(!generalMatches)return false;
+
+  return PRICED_BAR_SIZES.every(size=>
+    Number(expected.materialRatesBySize?.[size]?.Black)===
+      Number(actual.materialRatesBySize?.[size]?.Black) &&
+    Number(expected.materialRatesBySize?.[size]?.Epoxy)===
+      Number(actual.materialRatesBySize?.[size]?.Epoxy)
   );
 }
 
@@ -555,54 +638,82 @@ function assignAutomaticBarMarks(lines) {
   });
 }
 
-function calculateQuote(lines, settings) {
-  const weights = {
+function calculateQuote(lines,settings) {
+  const weights={
     3:.376,4:.668,5:1.043,6:1.502,7:2.044,8:2.67,
     9:3.4,10:4.303,11:5.313,14:7.65,18:13.6
   };
 
-  const legacyRate = Number(settings.materialCostPerLb);
-  const blackRate = Number.isFinite(Number(settings.blackMaterialCostPerLb))
-    ? Number(settings.blackMaterialCostPerLb)
-    : (Number.isFinite(legacyRate) ? legacyRate : 0);
-  const epoxyRate = Number.isFinite(Number(settings.epoxyMaterialCostPerLb))
-    ? Number(settings.epoxyMaterialCostPerLb)
-    : blackRate;
+  const legacySingleRate=Number(settings.materialCostPerLb);
+  const legacyBlackRate=Number(settings.blackMaterialCostPerLb);
+  const legacyEpoxyRate=Number(settings.epoxyMaterialCostPerLb);
+  const blackFallback=Number.isFinite(legacyBlackRate)
+    ? legacyBlackRate
+    : (Number.isFinite(legacySingleRate)?legacySingleRate:0);
+  const epoxyFallback=Number.isFinite(legacyEpoxyRate)
+    ? legacyEpoxyRate
+    : blackFallback;
 
-  let totalWeight = 0;
-  let blackWeight = 0;
-  let epoxyWeight = 0;
-  let totalLengthFt = 0;
-  let totalPieces = 0;
-  let blackMaterialCost = 0;
-  let epoxyMaterialCost = 0;
+  const rates=settings.materialRatesBySize||defaultMaterialRates(
+    blackFallback,
+    epoxyFallback
+  );
 
-  const calculatedLines = lines.map(line => {
-    const cutLengthFt = Math.max(0, Number(line.cutLengthIn || 0) / 12);
-    const qty = Math.max(0, Number(line.quantity || 0));
-    const unitWeight = cutLengthFt * (weights[line.barSize] || 0);
-    const lineWeight = unitWeight * qty;
-    const lineTotalLengthFt = cutLengthFt * qty;
-    const coating = String(line.coating || "Black").toLowerCase() === "epoxy"
+  let totalWeight=0;
+  let blackWeight=0;
+  let epoxyWeight=0;
+  let totalLengthFt=0;
+  let totalPieces=0;
+  let blackMaterialCost=0;
+  let epoxyMaterialCost=0;
+  const materialBySize={};
+
+  const calculatedLines=lines.map(line=>{
+    const size=String(line.barSize||"");
+    const cutLengthFt=Math.max(0,Number(line.cutLengthIn||0)/12);
+    const qty=Math.max(0,Number(line.quantity||0));
+    const unitWeight=cutLengthFt*(weights[size]||0);
+    const lineWeight=unitWeight*qty;
+    const lineTotalLengthFt=cutLengthFt*qty;
+    const coating=String(line.coating||"Black").toLowerCase()==="epoxy"
       ? "Epoxy"
       : "Black";
-    const materialRatePerLb = coating === "Epoxy" ? epoxyRate : blackRate;
-    const lineMaterialCost = lineWeight * materialRatePerLb;
 
-    totalWeight += lineWeight;
-    totalLengthFt += lineTotalLengthFt;
-    totalPieces += qty;
+    const sizeRates=rates[size]||{
+      Black:blackFallback,
+      Epoxy:epoxyFallback
+    };
+    const materialRatePerLb=Number(sizeRates[coating]??0);
+    const lineMaterialCost=lineWeight*materialRatePerLb;
 
-    if (coating === "Epoxy") {
-      epoxyWeight += lineWeight;
-      epoxyMaterialCost += lineMaterialCost;
-    } else {
-      blackWeight += lineWeight;
-      blackMaterialCost += lineMaterialCost;
+    totalWeight+=lineWeight;
+    totalLengthFt+=lineTotalLengthFt;
+    totalPieces+=qty;
+
+    if(!materialBySize[size]){
+      materialBySize[size]={
+        blackWeight:0,
+        epoxyWeight:0,
+        blackMaterialCost:0,
+        epoxyMaterialCost:0
+      };
+    }
+
+    if(coating==="Epoxy"){
+      epoxyWeight+=lineWeight;
+      epoxyMaterialCost+=lineMaterialCost;
+      materialBySize[size].epoxyWeight+=lineWeight;
+      materialBySize[size].epoxyMaterialCost+=lineMaterialCost;
+    }else{
+      blackWeight+=lineWeight;
+      blackMaterialCost+=lineMaterialCost;
+      materialBySize[size].blackWeight+=lineWeight;
+      materialBySize[size].blackMaterialCost+=lineMaterialCost;
     }
 
     return {
       ...line,
+      barSize:size,
       coating,
       cutLengthFt,
       lineTotalLengthFt,
@@ -613,19 +724,19 @@ function calculateQuote(lines, settings) {
     };
   });
 
-  const materialCost = blackMaterialCost + epoxyMaterialCost;
-  const markup = materialCost * Number(settings.markupPercent) / 100;
-  const fabrication = totalWeight * Number(settings.fabricationPerLb);
-  const truckCount = totalWeight > 0
-    ? Math.ceil(totalWeight / Number(settings.truckCapacityLb))
+  const materialCost=blackMaterialCost+epoxyMaterialCost;
+  const markup=materialCost*Number(settings.markupPercent)/100;
+  const fabrication=totalWeight*Number(settings.fabricationPerLb);
+  const truckCount=totalWeight>0
+    ? Math.ceil(totalWeight/Number(settings.truckCapacityLb))
     : 0;
-  const delivery = truckCount * Number(settings.chargePerTruck);
-  const subtotal = materialCost + markup + fabrication + delivery;
-  const tax = subtotal * Number(settings.taxPercent) / 100;
+  const delivery=truckCount*Number(settings.chargePerTruck);
+  const subtotal=materialCost+markup+fabrication+delivery;
+  const tax=subtotal*Number(settings.taxPercent)/100;
 
   return {
-    lines: calculatedLines,
-    totals: {
+    lines:calculatedLines,
+    totals:{
       totalLengthFt,
       totalPieces,
       totalWeight,
@@ -633,6 +744,7 @@ function calculateQuote(lines, settings) {
       epoxyWeight,
       blackMaterialCost,
       epoxyMaterialCost,
+      materialBySize,
       materialCost,
       markup,
       fabrication,
@@ -640,7 +752,7 @@ function calculateQuote(lines, settings) {
       delivery,
       subtotal,
       tax,
-      grandTotal: subtotal + tax
+      grandTotal:subtotal+tax
     }
   };
 }
