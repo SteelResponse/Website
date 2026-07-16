@@ -108,53 +108,63 @@ function createDefaultDb() {
   };
 }
 function synchronizeConfiguredAdministrator(db) {
-  const configured = configuredAdministrator();
-  let changed = false;
+  const configured=configuredAdministrator();
+  let changed=false;
 
-  const conflictingCustomer = db.users.find(user =>
-    user.role !== "admin" &&
-    String(user.email || "").trim().toLowerCase() === configured.email
+  let recoveryAdmin=db.users.find(user=>
+    String(user.email||"").trim().toLowerCase()===configured.email
   );
-  if (conflictingCustomer) {
-    throw new Error(
-      `ADMIN_EMAIL ${configured.email} is already assigned to a customer account. ` +
-      "Use a different administrator email in Render."
-    );
+
+  if(recoveryAdmin && recoveryAdmin.role!=="admin"){
+    recoveryAdmin.role="admin";
+    recoveryAdmin.accountStatus="approved";
+    recoveryAdmin.approvedAt=recoveryAdmin.approvedAt||new Date().toISOString();
+    recoveryAdmin.adminGrantedAt=new Date().toISOString();
+    recoveryAdmin.adminGrantedBy="Render recovery configuration";
+    changed=true;
   }
 
-  let administrator = db.users.find(user => user.role === "admin");
-  if (!administrator) {
-    const createdAt = new Date().toISOString();
-    administrator = {
-      id: crypto.randomUUID(),
-      email: configured.email,
-      passwordHash: hashPassword(configured.password),
-      company: configured.company,
-      role: "admin",
-      accountStatus: "approved",
+  if(!recoveryAdmin){
+    const createdAt=new Date().toISOString();
+    recoveryAdmin={
+      id:crypto.randomUUID(),
+      email:configured.email,
+      passwordHash:hashPassword(configured.password),
+      company:configured.company,
+      role:"admin",
+      accountStatus:"approved",
+      primaryAdmin:true,
       createdAt,
-      approvedAt: createdAt
+      approvedAt:createdAt,
+      adminGrantedAt:createdAt,
+      adminGrantedBy:"Render recovery configuration"
     };
-    db.users.unshift(administrator);
-    changed = true;
+    db.users.unshift(recoveryAdmin);
+    changed=true;
   }
 
-  if (String(administrator.email || "").trim().toLowerCase() !== configured.email) {
-    administrator.email = configured.email;
-    changed = true;
+  for(const user of db.users){
+    const shouldBePrimary=user.id===recoveryAdmin.id;
+    if(Boolean(user.primaryAdmin)!==shouldBePrimary){
+      user.primaryAdmin=shouldBePrimary;
+      changed=true;
+    }
   }
-  if (administrator.company !== configured.company) {
-    administrator.company = configured.company;
-    changed = true;
+
+  if(recoveryAdmin.company!==configured.company){
+    recoveryAdmin.company=configured.company;
+    changed=true;
   }
-  if (!verifyPassword(configured.password, administrator.passwordHash)) {
-    administrator.passwordHash = hashPassword(configured.password);
-    changed = true;
+  if(!verifyPassword(configured.password,recoveryAdmin.passwordHash)){
+    recoveryAdmin.passwordHash=hashPassword(configured.password);
+    recoveryAdmin.passwordChangedAt=new Date().toISOString();
+    recoveryAdmin.passwordChangedBy="Render recovery configuration";
+    changed=true;
   }
-  if (administrator.accountStatus !== "approved") {
-    administrator.accountStatus = "approved";
-    administrator.approvedAt = new Date().toISOString();
-    changed = true;
+  if(recoveryAdmin.accountStatus!=="approved"){
+    recoveryAdmin.accountStatus="approved";
+    recoveryAdmin.approvedAt=new Date().toISOString();
+    changed=true;
   }
 
   return changed;
@@ -226,10 +236,22 @@ function migrateDb(db) {
       user.approvedAt = user.approvedAt || user.createdAt || new Date().toISOString();
       changed = true;
     }
-    if (user.role === "admin" && user.accountStatus !== "approved") {
-      user.accountStatus = "approved";
-      user.approvedAt = user.approvedAt || new Date().toISOString();
-      changed = true;
+    if(user.role==="admin"){
+      if(user.accountStatus!=="approved"){
+        user.accountStatus="approved";
+        user.approvedAt=user.approvedAt||new Date().toISOString();
+        changed=true;
+      }
+      if(!user.adminGrantedAt){
+        user.adminGrantedAt=user.createdAt||new Date().toISOString();
+        changed=true;
+      }
+      if(!user.adminGrantedBy){
+        user.adminGrantedBy=user.primaryAdmin
+          ? "Render recovery configuration"
+          : "Existing administrator";
+        changed=true;
+      }
     }
   });
 
@@ -615,7 +637,10 @@ function publicAccountUser(u) {
     rejectedAt:u.rejectedAt || "",
     rejectedBy:u.rejectedBy || "",
     passwordChangedAt:u.passwordChangedAt || "",
-    passwordChangedBy:u.passwordChangedBy || ""
+    passwordChangedBy:u.passwordChangedBy || "",
+    primaryAdmin:Boolean(u.primaryAdmin),
+    adminGrantedAt:u.adminGrantedAt || "",
+    adminGrantedBy:u.adminGrantedBy || ""
   };
 }
 function revokeUserSessions(userId) {
@@ -959,6 +984,155 @@ const api = {
     const s = requireAuth(req,res); if(!s)return;
     send(res,200,{user:s});
   },
+  listAdminUsers(req,res) {
+    const session=requireAuth(req,res,"admin"); if(!session)return;
+    const db=readDb();
+    const administrators=db.users
+      .filter(user=>user.role==="admin")
+      .map(publicAccountUser)
+      .sort((a,b)=>{
+        if(a.primaryAdmin!==b.primaryAdmin)return a.primaryAdmin?-1:1;
+        return String(a.company||a.email).localeCompare(String(b.company||b.email));
+      });
+
+    send(res,200,{
+      administrators,
+      currentAdminId:session.id,
+      administratorCount:administrators.length
+    });
+  },
+  async createAdminUser(req,res) {
+    const session=requireAuth(req,res,"admin"); if(!session)return;
+    const body=await parseBody(req);
+    const email=String(body.email||"").trim().toLowerCase();
+    const company=String(body.company||"").trim();
+    const password=String(body.password||"");
+
+    if(!company||!email||!password){
+      return send(res,400,{error:"Company, email, and password are required."});
+    }
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+      return send(res,400,{error:"Enter a valid administrator email address."});
+    }
+    if(password.length<8||password.length>128){
+      return send(res,400,{error:"Administrator passwords must contain 8 to 128 characters."});
+    }
+
+    const db=readDb();
+    if(db.users.some(user=>String(user.email||"").toLowerCase()===email)){
+      return send(res,409,{error:"That email address is already registered."});
+    }
+
+    const createdAt=new Date().toISOString();
+    const administrator={
+      id:crypto.randomUUID(),
+      email,
+      passwordHash:hashPassword(password),
+      company,
+      role:"admin",
+      accountStatus:"approved",
+      primaryAdmin:false,
+      createdAt,
+      approvedAt:createdAt,
+      approvedBy:session.email,
+      adminGrantedAt:createdAt,
+      adminGrantedBy:session.email
+    };
+
+    db.users.push(administrator);
+    await writeDb(db);
+
+    send(res,201,{
+      ok:true,
+      administrator:publicAccountUser(administrator)
+    });
+  },
+  async promoteAccountToAdmin(req,res,id) {
+    const session=requireAuth(req,res,"admin"); if(!session)return;
+    const db=readDb();
+    const account=db.users.find(user=>user.id===id);
+
+    if(!account)return send(res,404,{error:"Customer account not found."});
+    if(account.role==="admin"){
+      return send(res,409,{error:"This account is already an administrator."});
+    }
+    if((account.accountStatus||"approved")!=="approved"){
+      return send(res,409,{error:"Approve the customer account before granting administrator access."});
+    }
+
+    account.role="admin";
+    account.primaryAdmin=false;
+    account.adminGrantedAt=new Date().toISOString();
+    account.adminGrantedBy=session.email;
+
+    await writeDb(db);
+
+    send(res,200,{
+      ok:true,
+      administrator:publicAccountUser(account)
+    });
+  },
+  async updateAdminPassword(req,res,id) {
+    const session=requireAuth(req,res,"admin"); if(!session)return;
+    const body=await parseBody(req);
+    const password=String(body.password||"");
+    const db=readDb();
+    const administrator=db.users.find(user=>user.id===id&&user.role==="admin");
+
+    if(!administrator)return send(res,404,{error:"Administrator account not found."});
+    if(administrator.primaryAdmin){
+      return send(res,409,{
+        error:"The recovery administrator password is managed by ADMIN_PASSWORD in Render."
+      });
+    }
+    if(password.length<8||password.length>128){
+      return send(res,400,{error:"Administrator passwords must contain 8 to 128 characters."});
+    }
+
+    administrator.passwordHash=hashPassword(password);
+    administrator.passwordChangedAt=new Date().toISOString();
+    administrator.passwordChangedBy=session.email;
+
+    await writeDb(db);
+
+    send(res,200,{
+      ok:true,
+      administrator:publicAccountUser(administrator)
+    });
+  },
+  async removeAdminAccess(req,res,id) {
+    const session=requireAuth(req,res,"admin"); if(!session)return;
+    const db=readDb();
+    const administrator=db.users.find(user=>user.id===id&&user.role==="admin");
+
+    if(!administrator)return send(res,404,{error:"Administrator account not found."});
+    if(administrator.primaryAdmin){
+      return send(res,409,{error:"The Render recovery administrator cannot be demoted."});
+    }
+    if(administrator.id===session.id){
+      return send(res,409,{error:"Another administrator must remove your administrator access."});
+    }
+
+    const administratorCount=db.users.filter(user=>user.role==="admin").length;
+    if(administratorCount<=1){
+      return send(res,409,{error:"The last remaining administrator cannot be removed."});
+    }
+
+    administrator.role="customer";
+    administrator.accountStatus="approved";
+    administrator.adminRemovedAt=new Date().toISOString();
+    administrator.adminRemovedBy=session.email;
+    delete administrator.adminGrantedAt;
+    delete administrator.adminGrantedBy;
+    administrator.primaryAdmin=false;
+
+    await writeDb(db);
+
+    send(res,200,{
+      ok:true,
+      user:publicAccountUser(administrator)
+    });
+  },
   listAccounts(req,res) {
     const s=requireAuth(req,res,"admin"); if(!s)return;
     const db=readDb();
@@ -1024,7 +1198,7 @@ const api = {
     const account=db.users.find(user=>user.id===id);
     if(!account)return send(res,404,{error:"Customer account not found."});
     if(account.role==="admin"){
-      return send(res,400,{error:"Administrator passwords cannot be changed from Customer Accounts."});
+      return send(res,400,{error:"Use the Admin Users controls to reset a secondary administrator password."});
     }
 
     account.passwordHash=hashPassword(password);
@@ -1360,6 +1534,24 @@ const server=http.createServer(async(req,res)=>{
     if(url.pathname==="/api/register"&&req.method==="POST")return api.register(req,res);
     if(url.pathname==="/api/login"&&req.method==="POST")return api.login(req,res);
     if(url.pathname==="/api/me"&&req.method==="GET")return api.me(req,res);
+    if(url.pathname==="/api/admin-users"&&req.method==="GET"){
+      return api.listAdminUsers(req,res);
+    }
+    if(url.pathname==="/api/admin-users"&&req.method==="POST"){
+      return api.createAdminUser(req,res);
+    }
+    const adminPasswordMatch=url.pathname.match(/^\/api\/admin-users\/([^/]+)\/password$/);
+    if(adminPasswordMatch&&req.method==="PATCH"){
+      return api.updateAdminPassword(req,res,adminPasswordMatch[1]);
+    }
+    const adminAccessMatch=url.pathname.match(/^\/api\/admin-users\/([^/]+)\/access$/);
+    if(adminAccessMatch&&req.method==="DELETE"){
+      return api.removeAdminAccess(req,res,adminAccessMatch[1]);
+    }
+    const promoteAdminMatch=url.pathname.match(/^\/api\/accounts\/([^/]+)\/promote-admin$/);
+    if(promoteAdminMatch&&req.method==="POST"){
+      return api.promoteAccountToAdmin(req,res,promoteAdminMatch[1]);
+    }
     if(url.pathname==="/api/accounts"&&req.method==="GET")return api.listAccounts(req,res);
     const accountPasswordMatch=url.pathname.match(/^\/api\/accounts\/([^/]+)\/password$/);
     if(accountPasswordMatch&&req.method==="PATCH"){

@@ -1542,6 +1542,14 @@ function accountCard(account){
         </label>
 
         <div class="account-security-actions">
+          ${approved?`
+            <button type="button"
+              class="account-promote-admin"
+              data-account-promote-admin="${account.id}"
+              data-account-company="${escapeHtml(account.company)}"
+              data-account-email="${escapeHtml(account.email)}">
+              Promote to Admin
+            </button>`:""}
           <button type="button"
             class="account-password-save"
             data-account-password-save="${account.id}">
@@ -1669,6 +1677,200 @@ function bindAccountApprovalButtons(){
   $$("[data-account-delete]").forEach(button=>{
     button.onclick=()=>deleteCustomerAccount(button);
   });
+  $$("[data-account-promote-admin]").forEach(button=>{
+    button.onclick=()=>promoteCustomerToAdmin(button);
+  });
+}
+
+function adminUserCard(administrator,currentAdminId){
+  const isCurrent=administrator.id===currentAdminId;
+  const granted=administrator.adminGrantedAt
+    ? new Date(administrator.adminGrantedAt).toLocaleString()
+    : "Unknown";
+  const reset=administrator.passwordChangedAt
+    ? new Date(administrator.passwordChangedAt).toLocaleString()
+    : "Never reset in portal";
+
+  return `<article class="admin-user-card ${administrator.primaryAdmin?"primary-admin":""}">
+    <div class="admin-user-card-head">
+      <div>
+        <h3>${escapeHtml(administrator.company)}</h3>
+        <p>${escapeHtml(administrator.email)}</p>
+        <small>Admin since ${escapeHtml(granted)}</small>
+      </div>
+      <div class="admin-user-badges">
+        ${administrator.primaryAdmin?'<span class="primary-admin-badge">Recovery Admin</span>':""}
+        ${isCurrent?'<span class="current-admin-badge">You</span>':""}
+      </div>
+    </div>
+
+    <div class="admin-user-audit">
+      <span>Granted by <b>${escapeHtml(administrator.adminGrantedBy||"Unknown")}</b></span>
+      <span>Password reset <b>${escapeHtml(reset)}</b></span>
+    </div>
+
+    ${administrator.primaryAdmin?`
+      <div class="primary-admin-note">
+        Email and password are synchronized from Render environment variables.
+      </div>`:`
+      <div class="admin-user-security">
+        <label>Set new password
+          <div class="admin-password-row">
+            <input type="password" minlength="8" maxlength="128"
+              autocomplete="new-password"
+              data-admin-password="${administrator.id}"
+              placeholder="At least 8 characters">
+            <button type="button"
+              data-admin-password-toggle="${administrator.id}">
+              Show
+            </button>
+          </div>
+        </label>
+        <div class="admin-user-actions">
+          <button type="button" class="admin-password-save"
+            data-admin-password-save="${administrator.id}">
+            Reset Password
+          </button>
+          <button type="button" class="admin-access-remove"
+            data-admin-access-remove="${administrator.id}"
+            data-admin-name="${escapeHtml(administrator.company)}"
+            ${isCurrent?"disabled title=\"Another administrator must remove your access\"":""}>
+            Remove Admin Access
+          </button>
+        </div>
+        <span class="admin-user-message" data-admin-message="${administrator.id}"></span>
+      </div>`}
+  </article>`;
+}
+
+function togglePasswordInput(input,button){
+  if(!input)return;
+  const showing=input.type==="text";
+  input.type=showing?"password":"text";
+  button.textContent=showing?"Show":"Hide";
+  input.focus();
+}
+
+async function createAdministrator(){
+  const company=$("#newAdminCompany").value.trim();
+  const email=$("#newAdminEmail").value.trim();
+  const password=$("#newAdminPassword").value;
+  const button=$("#createAdminUser");
+  const status=$("#createAdminStatus");
+
+  button.disabled=true;
+  status.className="admin-user-message saving";
+  status.textContent="Creating administrator…";
+
+  try{
+    await api("/admin-users",{
+      method:"POST",
+      body:JSON.stringify({company,email,password})
+    });
+    $("#newAdminCompany").value="";
+    $("#newAdminEmail").value="";
+    $("#newAdminPassword").value="";
+    $("#newAdminPassword").type="password";
+    $("#toggleNewAdminPassword").textContent="Show";
+    status.className="admin-user-message saved";
+    status.textContent="Administrator created.";
+    await loadAccounts();
+  }catch(error){
+    status.className="admin-user-message failed";
+    status.textContent=error.message;
+  }finally{
+    button.disabled=false;
+  }
+}
+
+async function resetAdministratorPassword(button){
+  const id=button.dataset.adminPasswordSave;
+  const input=$(`[data-admin-password="${id}"]`);
+  const message=$(`[data-admin-message="${id}"]`);
+  const password=input?.value||"";
+
+  button.disabled=true;
+  message.className="admin-user-message saving";
+  message.textContent="Updating password…";
+
+  try{
+    await api(`/admin-users/${id}/password`,{
+      method:"PATCH",
+      body:JSON.stringify({password})
+    });
+    input.value="";
+    input.type="password";
+    const toggle=$(`[data-admin-password-toggle="${id}"]`);
+    if(toggle)toggle.textContent="Show";
+    message.className="admin-user-message saved";
+    message.textContent="Password updated.";
+  }catch(error){
+    message.className="admin-user-message failed";
+    message.textContent=error.message;
+  }finally{
+    button.disabled=false;
+  }
+}
+
+async function removeAdministratorAccess(button){
+  const id=button.dataset.adminAccessRemove;
+  const name=button.dataset.adminName;
+  if(!confirm(
+    `Remove administrator access from ${name}?\n\n` +
+    "The account will remain active as an approved customer."
+  ))return;
+
+  button.disabled=true;
+  try{
+    await api(`/admin-users/${id}/access`,{method:"DELETE"});
+    await loadAccounts();
+  }catch(error){
+    alert(error.message);
+    button.disabled=false;
+  }
+}
+
+async function promoteCustomerToAdmin(button){
+  const id=button.dataset.accountPromoteAdmin;
+  const company=button.dataset.accountCompany;
+  const email=button.dataset.accountEmail;
+  if(!confirm(
+    `Grant administrator access to ${company} (${email})?\n\n` +
+    "This user will be able to manage pricing, accounts, approvals, and exports."
+  ))return;
+
+  button.disabled=true;
+  try{
+    await api(`/accounts/${id}/promote-admin`,{method:"POST"});
+    await loadAccounts();
+  }catch(error){
+    alert(error.message);
+    button.disabled=false;
+  }
+}
+
+function bindAdminUserControls(){
+  $("#createAdminUser").onclick=createAdministrator;
+  $("#toggleNewAdminPassword").onclick=()=>togglePasswordInput(
+    $("#newAdminPassword"),
+    $("#toggleNewAdminPassword")
+  );
+
+  $$("[data-admin-password-toggle]").forEach(button=>{
+    button.onclick=()=>togglePasswordInput(
+      $(`[data-admin-password="${button.dataset.adminPasswordToggle}"]`),
+      button
+    );
+  });
+  $$("[data-admin-password-save]").forEach(button=>{
+    button.onclick=()=>resetAdministratorPassword(button);
+  });
+  $$("[data-admin-access-remove]").forEach(button=>{
+    button.onclick=()=>removeAdministratorAccess(button);
+  });
+  $$("[data-account-promote-admin]").forEach(button=>{
+    button.onclick=()=>promoteCustomerToAdmin(button);
+  });
 }
 
 async function loadAccounts(){
@@ -1678,9 +1880,18 @@ async function loadAccounts(){
     return;
   }
 
-  const result=await api("/accounts");
-  const accounts=result.users||[];
+  const [customerResult,adminResult]=await Promise.all([
+    api("/accounts"),
+    api("/admin-users")
+  ]);
+  const accounts=customerResult.users||[];
+  const administrators=adminResult.administrators||[];
   const pendingCount=accounts.filter(account=>account.accountStatus==="pending").length;
+
+  $("#adminUserCount").textContent=`${administrators.length} admin${administrators.length===1?"":"s"}`;
+  $("#adminUserList").innerHTML=administrators.length
+    ? administrators.map(admin=>adminUserCard(admin,adminResult.currentAdminId)).join("")
+    : '<div class="card empty-accounts">No administrators found.</div>';
 
   $("#pendingAccountCount").textContent=`${pendingCount} pending`;
   $("#accountApprovalList").innerHTML=accounts.length
@@ -1688,6 +1899,7 @@ async function loadAccounts(){
     : '<div class="card empty-accounts">No customer accounts have registered yet.</div>';
 
   bindAccountApprovalButtons();
+  bindAdminUserControls();
 }
 
 let approvalQuotesCache=[];

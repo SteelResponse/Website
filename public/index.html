@@ -207,9 +207,38 @@
       </div>
 
       <div id="accountsView" class="hidden">
-        <div class="breadcrumb">Administration <span>/</span> Customer Accounts</div>
+        <div class="breadcrumb">Administration <span>/</span> Accounts & Administrators</div>
+
         <div class="section-head">
-          <div><p class="eyebrow">ACCOUNT APPROVALS</p><h2>Customer accounts</h2></div>
+          <div><p class="eyebrow">ADMIN USERS</p><h2>Administrators</h2></div>
+          <span id="adminUserCount" class="badge">0 admins</span>
+        </div>
+
+        <section class="admin-user-create card">
+          <div class="admin-user-create-heading">
+            <div>
+              <h3>Add administrator</h3>
+              <p>Create a separate admin login. The recovery admin remains managed in Render.</p>
+            </div>
+          </div>
+          <div class="admin-user-create-grid">
+            <label>Company / name<input id="newAdminCompany" autocomplete="organization"></label>
+            <label>Email<input id="newAdminEmail" type="email" autocomplete="off"></label>
+            <label>Temporary password
+              <div class="admin-password-row">
+                <input id="newAdminPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password">
+                <button id="toggleNewAdminPassword" type="button">Show</button>
+              </div>
+            </label>
+            <button id="createAdminUser" type="button" class="primary">Create Admin</button>
+          </div>
+          <span id="createAdminStatus" class="admin-user-message"></span>
+        </section>
+
+        <div id="adminUserList" class="admin-user-list"></div>
+
+        <div class="section-head customer-account-heading">
+          <div><p class="eyebrow">CUSTOMER ACCOUNTS</p><h2>Customers</h2></div>
           <span id="pendingAccountCount" class="badge">0 pending</span>
         </div>
         <div id="accountApprovalList" class="account-approval-list"></div>
